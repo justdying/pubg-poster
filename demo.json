@@ -1,0 +1,174 @@
+{
+  "title": "神话武装 × 超跑车库",
+  "mark": "模拟展示 · 装备与等级均为示例",
+  "style": "cover",
+  "format": "png",
+  "cols": 10,
+  "items": [
+    {
+      "id": "12012029",
+      "pin": true,
+      "label": "美杜莎",
+      "level": "10"
+    },
+    {
+      "id": "12012028",
+      "pin": true,
+      "label": "牛头",
+      "level": "10"
+    },
+    {
+      "id": "12012019",
+      "pin": true,
+      "label": "孙悟空",
+      "level": "10"
+    },
+    {
+      "id": "12012030",
+      "pin": true,
+      "label": "狼头",
+      "level": "8"
+    },
+    {
+      "id": "12012044",
+      "pin": true,
+      "label": "宇宙之力",
+      "level": "5"
+    },
+    {
+      "id": "12021001",
+      "pin": true,
+      "label": "迈凯伦 GT"
+    },
+    {
+      "id": "12021016",
+      "pin": true,
+      "label": "兰博基尼 Countach"
+    },
+    {
+      "id": "12021008",
+      "pin": true,
+      "label": "杜卡迪 V4 S"
+    },
+    {
+      "id": "12014023",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "12014022",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "12014011",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "12014004",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "12014014",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "12014007",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "12014045",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "12014001",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "11070161",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "11070152",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "11070153",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "11070162",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "11070155",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "11080095",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "11040176",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "11040184",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "11050300",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "11050348",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "11050349",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "11050394",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "12031282",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "12031283",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "12032297",
+      "pin": false,
+      "label": ""
+    },
+    {
+      "id": "12032300",
+      "pin": false,
+      "label": ""
+    }
+  ]
+}

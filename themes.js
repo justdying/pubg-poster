@@ -1,0 +1,286 @@
+// Alternate artwork layouts use the same verified selection and level fields.
+const templates=[
+ ['cover','经典黑金','横版','2400 × 1350'],
+ ['neon','霓虹夜战','横版','2400 × 1350'],
+ ['race','极速车库','横版','2400 × 1350'],
+ ['ice','冰川白','竖版','1800 × 2250'],
+ ['classic','经典黑底','长图',''],
+ ['section','分类展示','长图','']
+];
+const special=id=>['neon','race','ice','field','ruby','archive'].includes(id);
+function chooseParts(o,items){
+ const cars=items.filter(r=>r.cat==='载具'&&/^1202[01]/.test(r.id)).sort((a,b)=>order(a,b)||Number(b.id.startsWith('12021'))-Number(a.id.startsWith('12021'))).slice(0,3);
+ let pool=items.filter(r=>!cars.includes(r));
+ const rank=r=>({'成长型':0,'异色':1,'战场痕迹':2}[r.series]??3);
+ const guns=pool.filter(r=>r.cat==='武器'&&!['挂饰','其他','消耗品'].includes(r.sub)).sort((a,b)=>order(a,b)||rank(a)-rank(b));
+ const focus=(guns.length?guns:pool).slice(0,5);
+ const more=pool.filter(r=>!focus.includes(r));
+ const capacity=cars.length?30:50;
+ return {cars,focus,rest:more.slice(0,capacity),omitted:Math.max(0,more.length-capacity)}
+}
+async function themed(o,items){
+ if(editions[o.style])return printEdition(o,items);
+ const {cars,focus,rest,omitted}=chooseParts(o,items),ice=o.style==='ice',race=o.style==='race';
+ const W=ice?1800:2400,H=ice?2250:1350;
+ const {a,art,txt,rect,wash,badge,blob}=drawing(W,H),jobs=[];
+ const ink=ice?'#102952':'#fff',sub=ice?'#42618b':race?'#f7cfc7':'#c2c8ff';
+ const accent=ice?'#1764ed':race?'#ff5637':'#54efff';
+ const line=ice?'#b5cde8':race?'#653635':'#41406d';
+ const gap=14,outer=50,wide=W-outer*2;
+ const add=(...args)=>jobs.push(art(...args));
+ function polygon(color,...pts){
+  a.beginPath();for(let i=0;i<pts.length;i+=2)a.lineTo(pts[i],pts[i+1]);a.closePath();a.fillStyle=color;a.fill()
+ }
+ function label(r){return r.label||(r.series==='异色'&&r.model?'异色 '+r.model:r.cat==='武器'?r.name.split(' - ')[0]:r.name)}
+ function grid(rows,x,y,w,h,kind){
+  const n=rows.length;if(!n)return;
+  const small=kind==='more',car=kind==='car';
+  let cols=1;
+  if(small){
+   let best=-Infinity;
+   for(let k=1;k<=Math.min(n,16);k++){
+    const rows=Math.ceil(n/k),ratio=(w/k)/(h/rows);
+    const score=-Math.abs(Math.log(ratio/.94))-(1-n/(rows*k))*.84;
+    if(score>best){cols=k;best=score}
+   }
+  }else if(car)cols=race||ice||!focus.length?n:1;
+  else if(race&&cars.length)cols=1;
+  else cols=ice?Math.min(n,2):Math.min(n,n===4?2:5);
+  let lines=Math.ceil(n/cols),pitch=(h+gap)/lines;
+  rows.forEach((r,i)=>{
+   let j=Math.floor(i/cols),k=i%cols;
+   const across=small?cols:Math.min(cols,n-j*cols);
+   const width=(w+gap)/across-gap,height=pitch-gap;
+   const X=x+k*(width+gap),Y=y+j*pitch;
+   const tint=ice?'#fff':race?(car?'#60180f':'#291e22'):['#352567','#193263','#442153','#1a4056','#413269'][i%5];
+   wash(X,Y,width,height,tint,ice?'#f7fbff':race?'#16171d':'#10132d');
+   if(small){
+    const fs=Math.min(27,height*.195,width*.185);
+    const b=levelText(r)?Math.min(38,height*.24):0;
+    rect(X,Y,width,4,r.series==='异色'?golden:line);
+    add(r,X+6,Y+6+b,width-12,height-fs-21-b);
+    if(b)badge(r,X,Y,Math.min(width-4,b*2.75),b);
+    txt(label(r),X+width/2,Y+height-fs*.68-5,Math.floor(fs),width-10,ink,'center');
+    return
+   }
+   a.save();a.beginPath();a.rect(X,Y,width,height);a.clip();
+   if(race){
+    const edge=X+width*.78;
+    for(let t=0;t<4;t++){
+     const p=edge+t*height*.13;
+     polygon(car?'#ff59394d':'#ff56371c',p,Y,p+.075*height,Y,p-.46*height,Y+height,p-.535*height,Y+height)
+    }
+   }else if(!ice){
+    const color=['#fa6ddb','#59eaff','#ff8a5e','#8d8cff','#6afce2'][i%5];
+    rect(X,Y,width,5,color);
+    a.shadowColor=color;a.shadowBlur=22;a.strokeStyle=color+'85';a.lineWidth=4;
+    a.beginPath();a.arc(X+width*.5,Y+height*.44,Math.min(width*.37,height*.36),0,2*Math.PI);a.stroke();
+   }else{
+    rect(X,Y,7,height,car?'#7faeff':'#2366d7');
+    polygon('#e5efff',X+width,Y,X+width,Y+height,X+width*.6,Y+height)
+   }
+   a.restore();
+   const side=!car&&(width/height>2.45||race&&cars.length);
+   const has=!!levelText(r);
+   if(side){
+    const bh=Math.min(61,height*.36),bw=bh*2.69;
+    const cut=width*(has ? .425 : .31),tw=cut-(has?bw+16:0)-34;
+    txt(label(r),X+22,Y+height*.407,39,tw,ink);
+    txt(r.model||r.sub||r.cat,X+22,Y+height*.69,26,tw,sub);
+    if(has)badge(r,X+cut-bw-13,Y+(height-bh)/2,bw,bh);
+    add(r,X+cut,Y+9,width-cut-16,height-18,true)
+   }else{
+    const bottom=Math.min(height*.32,102),bh=Math.min(56,bottom*.64),bw=bh*2.65;
+    const tw=width-44-(has?bw+14:0);
+    add(r,X+16,Y+14,width-32,height-bottom-23,true);
+    rect(X,Y+height-bottom,width,bottom,ice?'#f2f7ff':'#080d1d88');
+    const center=Y+height-bottom/2;
+    if(has)badge(r,X+width-bw-18,center-bh/2,bw,bh);
+    if(car)txt(label(r),X+width/2-(has?bw/2:0),center,Math.min(38,bottom*.55),tw,ink,'center');
+    else{
+     txt(label(r),X+20,center-bottom*.16,Math.min(39,bottom*.43),tw,ink);
+     txt(r.model||r.sub||r.cat,X+20,center+bottom*.23,Math.min(25,bottom*.29),tw,sub)
+    }
+   }
+  })
+ }
+ wash(0,0,W,H,...(ice?['#f1f8ff','#c1dafa']:race?['#261317','#0c0f14']:['#160e36','#060a1c']));
+ if(race){
+  polygon('#d52d1e',0,0,W*.52,0,W*.48,154,0,154);
+  for(let j=0;j<3;j++){let p=W*.52+14+j*34;polygon('#ff5637',p,0,p+20,0,p+20-W*.04,154,p-W*.04,154)}
+ }else if(ice){
+  rect(0,0,W,15,accent);polygon('#dcecff',1070,0,W,0,W,179,920,179)
+ }else{
+  let g=a.createLinearGradient(0,0,W,0);g.addColorStop(0,'#fb57f7');g.addColorStop(.55,'#775bff');g.addColorStop(1,accent);rect(0,0,W,11,g);
+  for(let i=0;i<28;i++)rect(outer+i*21,148,12,4,i%3?accent:'#fd6cfc')
+ }
+ txt(o.title||'装备精选',outer,84,ice?70:74,ice?982:1060,ink);
+ const stats=[[items.length,'选用装备'],[items.filter(r=>r.series==='成长型').length,'成长型'],[items.filter(r=>r.series==='异色').length,'异色'],[items.filter(r=>r.cat==='载具'&&/^1202[01]/.test(r.id)).length,'整车']];
+ const step=ice?170:236;
+ stats.forEach(([n,t],i)=>{let x=W-outer-(3.5-i)*step;txt(String(n).padStart(2,'0'),x,65,53,step-12,accent,'center',900);txt(t,x,119,25,step-10,sub,'center')});
+ const top=184,end=H-83,area=end-top;
+ if(ice){
+  const height=rest.length?(cars.length?850:930):area;
+  const strip=cars.length?(focus.length?Math.round(height*.39):height):0;
+  if(focus.length)grid(focus,outer,top,wide,height-(strip?strip+gap:0),'focus');
+  if(strip)grid(cars,outer,top+height-strip,wide,strip,'car');
+  if(rest.length)grid(rest,outer,top+height+24,wide,area-height-24,'more')
+ }else if(race){
+  const height=rest.length?(rest.length>30?535:645):area;
+  const first=cars.length&&focus.length?1210:wide;
+  if(cars.length){
+   if(cars.length>1){
+    const split=Math.floor(height*.58);
+    grid(cars.slice(0,1),outer,top,first,split,'car');
+    grid(cars.slice(1),outer,top+split+gap,first,height-split-gap,'car')
+   }else grid(cars,outer,top,first,height,'car')
+  }
+  if(focus.length)grid(focus,cars.length?outer+first+gap:outer,top,cars.length?wide-first-gap:wide,height,'focus');
+  if(rest.length)grid(rest,outer,top+height+24,wide,area-height-24,'more')
+ }else{
+  const height=rest.length||cars.length?(focus.length===4?480:428):area;
+  const bottom=focus.length?top+height+22:top;
+  grid(focus,outer,top,wide,height,'focus');
+  if(rest.length)grid(rest,outer,bottom,cars.length?wide-650:wide,end-bottom,'more');
+  if(cars.length)grid(cars,rest.length?W-outer-628:outer,bottom,rest.length?628:wide,end-bottom,'car')
+ }
+ rect(outer,H-62,wide,2,line);
+ txt(omitted?'另有 '+omitted+' 件未展示 · 长图可查看全部':'PUBG   /   装备画报',outer,H-30,24,680,sub);
+ txt(o.mark,W-outer,H-30,26,wide-710,sub,'right');
+ await Promise.all(jobs);return blob(o.format)
+}
+
+
+// Layouts with an explicit display limit report any hidden entries.
+const editions={
+ field:['战术橄榄','方图','1800 × 1800','方形封面。首件置顶装备放大展示，最多展示 9 件。',9],
+ ruby:['朱砂鎏金','竖版','1620 × 2880','手机全屏海报。上方突出 3 件装备，下方最多展示 16 件。',19],
+ archive:['蓝图档案','长图','','按类别展开全部装备，保留型号、名称和等级。',0]
+};
+for(const [id,info] of Object.entries(editions))templates.splice(templates.length-2,0,[id,...info.slice(0,3)]);
+function caption(r){
+ return r.label||(r.cat==='武器'&&r.model?r.name.replace(/\s+-\s+[^-]+$/,''):r.name)
+}
+async function printEdition(o,items){
+ if(o.style==='archive')return blueprint(o,items);
+ const red=o.style==='ruby',W=red?1620:1800,H=red?2880:1800;
+ const {a,art,txt,rect,wash,badge,blob}=drawing(W,H);
+ const gold=red?'#ffdf94':'#d8fb65',white=red?'#fff1d7':'#f8faeb',pale=red?'#f0c795':'#b9c4a9';
+ const select=items.slice().sort((a,b)=>order(a,b)||Number(!!b.hi)-Number(!!a.hi)).slice(0,editions[o.style][4]);
+ const heroes=select.slice(0,red?3:1),extras=select.slice(heroes.length);
+ function frame(x,y,w,h,ink,size=2){a.strokeStyle=ink;a.lineWidth=size;a.strokeRect(x,y,w,h)}
+ function path(points,ink,size){
+  a.strokeStyle=ink;a.lineWidth=size;a.beginPath();points.forEach(p=>a.lineTo(...p));a.stroke()
+ }
+ function seal(x,y,s){
+  a.save();a.translate(x,y);a.rotate(Math.PI/4);
+  frame(-s,-s,s*2,s*2,gold,4);frame(-s*.76,-s*.76,1.52*s,s*1.52,gold,2);
+  for(let i=0;i<4;i++){
+   path([[-s*.55,-s*.55],[0,-s*.55],[0,-s*.22],[-s*.25,-s*.22]],gold,4);a.rotate(Math.PI/2)
+  }
+  a.restore()
+ }
+ wash(0,0,W,H,...(red?['#922028','#240815']:['#282e23','#0b110f']));
+ if(red){
+  frame(26,26,W-52,H-52,'#bd844d',3);frame(39,39,W-78,H-78,'#bd844d',1);
+  for(let i=0;i<7;i++){
+   a.beginPath();a.arc(W*.75,0,240+38*i,0,Math.PI);a.strokeStyle='#ffcf8429';a.lineWidth=3;a.stroke()
+  }
+  seal(155,154,52);
+  txt(o.title||'珍藏图鉴',274,144,85,1245,white);
+  txt('精选 '+select.length+' 件     /     成长型 '+select.filter(r=>r.series==='成长型').length+' 件     /     异色 '+select.filter(r=>r.series==='异色').length+' 件',278,237,35,1250,gold);
+ }else{
+  rect(0,0,22,H,gold);
+  for(let i=0;i<18;i++)rect(1250+i*28,54,i%3?9:16,38,gold);
+  txt('P U B G    /    F I E L D   K I T',76,78,32,1110,gold);
+  txt(o.title||'战术装备库',70,190,89,1370,white);
+  txt(select.length+' 件精选',1730,202,44,300,pale,'right')
+ }
+ const start=red?324:292,x=red?84:72,width=W-2*x,end=H-(red?159:137);
+ const remain=end-start,gap=red?22:18;
+ const stage=extras.length?(red?(extras.length<=4?1690:1160):(extras.length<=4?870:615)):remain;
+ const hh=(stage-(heroes.length-1)*gap)/heroes.length;
+ const jobs=[];
+ heroes.forEach((r,i)=>{
+  const y=start+i*(hh+gap),mid=y+hh/2;
+  wash(x,y,width,hh,...(red?['#3d0b17','#a63227']:['#171e15','#465035']));
+  frame(x,y,width,hh,red?'#d59a5e':'#879368',2);
+  const big=hh>770,zone=big?width:width*(red?.35:.36);
+  const ax=x+(big?34:zone),ay=y+(big?78:21),aw=x+width-ax-36,ah=big?hh-338:hh-42;
+  a.save();a.beginPath();a.rect(x+3,y+3,width-6,hh-6);a.clip();
+  const cx=ax+aw*.5,cy=ay+ah*.5;
+  if(red){
+   const radius=Math.min(aw*.42,ah*.61);
+   let g=a.createRadialGradient(cx,cy,10,cx,cy,radius);
+   g.addColorStop(0,'#ee935688');g.addColorStop(1,'#f7b04400');rect(ax,ay,aw,ah,g);
+   for(let k=0;k<3;k++){
+    a.beginPath();a.arc(cx,cy,radius-k*12,0,Math.PI*2);a.strokeStyle='#fede9970';a.lineWidth=k===0?5:1;a.stroke()
+   }
+  }else{
+   for(let k=ax;k<ax+aw;k+=54)rect(k,ay,1,ah,'#dcffab23');
+   for(let k=ay;k<ay+ah;k+=54)rect(ax,k,aw,1,'#dcffab23');
+   for(let u of [-1,1])for(let v of [-1,1]){
+    let px=cx+u*(aw/2-20),py=cy+v*(ah/2-20);
+    path([[px-u*48,py],[px,py],[px,py-v*48]],gold,5)
+   }
+  }
+  a.restore();
+  const tx=x+40,ty=big?y+hh-142:mid,has=!!levelText(r);
+  const tw=zone-(big&&has?365:82);
+  txt([r.cat,r.series||r.sub].filter(Boolean).join('   /   '),tx,ty-(big?74:104),32,tw,gold);
+  txt(caption(r),tx,ty-(big?0:38),big?76:red?58:66,tw,white);
+  if(r.model&&r.model!==caption(r))txt(r.model,tx,ty+(big?74:28),36,tw,pale);
+  if(has)badge(r,big?x+width-305:tx,big?ty-49:ty+67,big?256:202,big?98:72);
+  jobs.push(art(r,ax+24,ay+12,aw-48,ah-24,true))
+ });
+ if(extras.length){
+  const top=start+stage+gap,cols=Math.min(4,extras.length),rows=Math.ceil(extras.length/cols),ch=(end-top+gap)/rows-gap;
+  extras.forEach((r,i)=>{
+   const row=Math.floor(i/cols),c=i%cols,count=Math.min(cols,extras.length-row*cols);
+   const cw=(width+gap)/count-gap,X=x+c*(cw+gap),Y=top+row*(ch+gap);
+   wash(X,Y,cw,ch,...(red?['#791c22','#420f1c']:['#333c2c','#192018']));
+   frame(X,Y,cw,ch,red?'#b97148':'#627653',1.5);
+   const b=levelText(r)?51:0,wide=cw>650;
+   if(b)badge(r,X+13,Y+12,142,b);
+   jobs.push(art(r,X+16,Y+14+b,cw-32,ch-96-b,wide||!!r.hi));
+   txt(caption(r),X+cw/2,Y+ch-43,red?35:38,cw-36,white,'center')
+  })
+ }
+ const missed=items.length-select.length;
+ rect(x,H-104,width,2,red?'#be804e':'#687955');
+ txt(missed?'另有 '+missed+' 件未展示':'PUBG   /   装备画报',x,H-70,28,510,pale);
+ txt(o.mark,W-x,H-70,30,width-540,gold,'right');
+ await Promise.all(jobs);return blob(o.format)
+}
+async function blueprint(o,items){
+ const W=1800,cols=[6,8,10,12,14,16].includes(o.cols)?o.cols:10;
+ const step=1712/cols,pitch=Math.round(step*1.48),groups=new Map();
+ for(let r of items){if(!groups.has(r.cat))groups.set(r.cat,[]);groups.get(r.cat).push(r)}
+ let y=o.title?173:48,H=y+108;
+ for(let list of groups.values())H+=108+Math.ceil(list.length/cols)*pitch;
+ const {a,art,txt,rect,wash,badge,blob}=drawing(W,H),ice='#95f6fa';
+ rect(0,0,W,H,'#061829');
+ if(o.title){txt(o.title,44,84,73,1420);txt(items.length+' 件',1756,91,43,264,ice,'right')}
+ for(let [cat,list] of groups){
+  wash(44,y,1712,82,'#186678','#0b2841');rect(44,y,9,82,ice);
+  txt(cat,76,y+43,42,1250);txt(list.length+' 件',1720,y+43,33,320,ice,'right');
+  y+=98;
+  for(let i=0;i<list.length;i+=cols){
+   await Promise.all(list.slice(i,i+cols).map(async(r,j)=>{
+    const x=44+j*step,w=step-7,h=pitch-12;
+    rect(x,y,w,h,'#102f48');rect(x,y,w,3,r.series==='异色'?'#f9bf51':'#328496');
+    for(let t=1;t<5;t++){
+     rect(x+t*w/5,y+5,1,w-6,'#2a465c');rect(x,y+t*w/5,w,1,'#2a465c')
+    }
+    const b=levelText(r)?w*.21:0;
+    await art(r,x+5,y+b+6,w-10,w-b-9);
+    if(b)badge(r,x+2,y+3,w*.6,b);
+    txt(caption(r),x+w/2,y+w*1.112,Math.round(w*.153),w-10,light,'center');
+    txt(r.model||r.sub,x+w/2,y+w*1.337,Math.round(w*.12),w-10,ice,'center',500)
+   }));y+=pitch
+  }
+  y+=10
+ }
+ txt(o.mark||'PUBG   /   装备画报',1756,H-57,32,1712,ice,'right');
+ return blob(o.format)
+}

@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>装备画报 · PUBG 库存作图</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101316;color:#edf0f4;color-scheme:dark;font:14px/1.55 "Microsoft YaHei",sans-serif}
+header,main{max-width:1680px;margin:auto;padding:20px 3.5vw}header,.row,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #2b3138}
+.logo{font:900 23px Impact,Arial;color:#0f1113;background:#ffbb36;padding:1px 6px;letter-spacing:-1px}h1,h2,p{margin:0}h1{font-size:21px}h2{font-size:17px}h2 span{color:#ffbd45;font-size:14px;margin-right:10px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px}section,aside>div,dialog{background:#191d22;border:1px solid #2e353f;border-radius:12px;padding:18px;min-width:0}
+section+section,aside>div+div{margin-top:16px}aside{align-self:start;position:sticky;top:10px}small,.sub,footer,summary{font-size:13px;color:#a1adba}a{color:#ffd07b}
+button,input,select,.btn{font:inherit;max-width:100%;border-radius:6px;border:1px solid #39414a;padding:8px 12px;background:#242a32;color:inherit;min-width:0}
+button,.btn,select,summary{cursor:pointer}button:disabled{opacity:.5;cursor:wait}
+button:hover,.btn:hover,.sel{border-color:#ecad40;color:#ffca64}.primary{color:#17130d;background:#ffba36;border-color:#ffba36;font-weight:700}.primary:hover{background:#ffcd6c;color:#111}
+.end{margin-left:auto}.between{justify-content:space-between}.gap{margin-top:14px}.full{width:100%}.quiet{border:0;background:transparent;color:#aeb7c3}
+#drop{min-height:164px;border-radius:9px;border:1px dashed #515e6b;display:grid;place-items:center;text-align:center;padding:24px;margin-top:18px;background:linear-gradient(125deg,#212832,#1b2027);cursor:pointer}
+#drop b{font-size:19px;display:block;margin-bottom:6px}#drop:hover{border-color:#ffbd45}
+#tabs{overflow-x:auto;flex-wrap:nowrap}#tabs button{flex:none;max-width:220px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+canvas{display:block;width:100%;touch-action:none;cursor:crosshair;border-radius:6px}
+#workspace{background:#0f1216;padding:12px;border-radius:8px}#screen{max-width:850px;margin:auto}
+#tip{padding:10px 0;color:#ffc769;font-size:13px;white-space:pre-wrap}
+label small{display:block;margin:10px 0 5px}#controls input{width:62px;padding:7px}input[type=checkbox]{accent-color:#ffbb36;width:17px;height:17px}
+#tiles,#choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:15px}
+.card{background:#212730;border:1px solid #373f4b;border-radius:8px;padding:10px;min-width:0;cursor:pointer}
+.card.auto{border-color:#397361}.card.skip{opacity:.57}.card:hover{border-color:#ffba36}
+.card .pair{display:flex;align-items:center;gap:4px}.card img{object-fit:contain;width:48%;height:86px}.card .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:7px 0 4px}.card small{font-size:12px}.ok{color:#71d8b6}.warn{color:#ffc966}
+label{display:block}.grow{flex:1;min-width:0}.count{font-size:26px;font-weight:bold;color:#ffbf48}footer{padding:20px 5px}dialog{width:min(790px,94vw);max-height:92vh;overflow:auto;color:inherit}dialog::backdrop{background:#000b}
+#choices{grid-template-columns:repeat(auto-fill,minmax(114px,1fr));max-height:328px;overflow:auto}#choices button{padding:7px;font-size:12px;overflow-wrap:anywhere}#choices img{width:100%;height:88px;object-fit:contain}#orig{height:106px;max-width:35%;object-fit:contain}#preview{width:min(1080px,96vw)}#preview img{width:100%}
+[hidden]{display:none!important}#result a{overflow-wrap:anywhere}#result{overflow-wrap:anywhere}#mask{position:fixed;inset:0;display:grid;place-items:center;background:#07090bb8;z-index:4}#mask span{padding:20px;background:#242930;border-radius:12px}
+@media(max-width:970px){main{grid-template-columns:1fr}aside{position:static}.end{margin-left:0}}
+.card .nm{display:flex;align-items:center;gap:6px}.weapon-name{flex:1;overflow:hidden;text-overflow:ellipsis}.rank{flex:none;display:inline-block;color:#101419;background:#54e2f6;font:bold 14px/1.5 "Microsoft YaHei",sans-serif;padding:1px 10px;border-radius:3px;vertical-align:middle}.rank.max{background:#ffbe22}
+body{font-size:1rem;background:#101216}header,main{max-width:1510px}header{padding-block:17px}h1{font-size:1.45rem}h2{font-size:1.16rem}
+button,.btn,select,label,small,.sub,#tip,summary,label small,#choices button,.card small{font-size:.9rem}button,.btn,select{min-height:41px}b.count{font-size:2rem;line-height:1.15}
+select{appearance:none;padding-right:35px;background:#242a32 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' stroke='%23c3cbd4' stroke-width='1.6' fill='none'/%3E%3C/svg%3E") no-repeat right 11px center/15px}
+:focus-visible{outline:2px solid #ffbe42;outline-offset:2px}button:disabled{cursor:default}section,aside>div{padding:21px}main{grid-template-columns:minmax(0,1fr) 331px;gap:20px}.sub,small{color:#b6beca}
+.start{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;margin:18px 0 0}.start:has(#drop[hidden]){display:none}#drop{margin:0;min-height:224px;padding:16px;background:#161b21;border-color:#586371}#drop:hover{background:#22272c}#drop svg{color:#ffc048;margin:0 0 10px}.privacy{margin-top:12px}
+#trycover{position:relative;overflow:hidden;background:radial-gradient(ellipse at 60% 15%,#563f2d,transparent 66%),linear-gradient(140deg,#202935,#12161b);border-radius:9px;padding:0;display:flex;flex-direction:column}
+#trycover .row{font-size:1rem;padding:10px 14px;width:100%;background:#12151b99;position:relative}#trycover span{font-size:.83rem;color:#ffca66}
+.art{flex:1;min-height:158px;position:relative;width:100%;background:repeating-linear-gradient(110deg,transparent 0 18px,#fff04d08 19px 20px)}
+.art img{position:absolute;object-fit:contain;filter:drop-shadow(0 8px 7px #0009)}.art img:first-child{width:77%;height:57%;top:6%;left:3%;transform:rotate(-7deg)}.art img:last-child{width:70%;height:59%;bottom:4%;right:1%}
+#tip:empty,#tabs:empty,#tiles:empty,#tiles:empty~.row{display:none}#empty{border-top:1px solid #323841;text-align:center;padding:32px 6px 16px;margin-top:18px}
+.sprite{width:86px;max-width:48%;aspect-ratio:1;background-size:1000% 1000%;display:block;margin:auto;flex:none;background-repeat:no-repeat}#choices .sprite{max-width:100%;width:88px}
+#choices{grid-template-columns:repeat(auto-fill,minmax(124px,1fr))}.card .pair{justify-content:center}.card .nm{font-size:.94rem}.card .row{gap:5px}#tiles{grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr))}#preview img{margin-top:16px}
+@media(max-width:970px){main{grid-template-columns:minmax(0,1fr)}aside{position:static}.row .end{margin-left:auto}footer{padding-bottom:0}#query{min-width:120px}}
+@media(max-width:640px){.start{grid-template-columns:1fr}header,main{padding:14px}header{gap:12px}section,aside>div,dialog{padding:14px}#drop{min-height:160px}#drop b{font-size:1.06rem}#trycover{flex-direction:row;align-items:center}#trycover .art{min-height:98px}#trycover .row{width:46%;background:none;gap:2px}#trycover strong{font-size:.93rem}.logo{font-size:19px}h1{font-size:1.22rem}h2{font-size:1.05rem}#loaded{font-size:.8rem}#choices{max-height:32vh;grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}#tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:7px}.card .pair img{height:64px}.card .row small{font-size:.78rem}#workspace{padding:6px}.row{gap:7px}#edit .grow{min-width:110px}input{font-size:1rem}}
+
+.palette{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:9px}
+.theme-btn{position:relative;display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:14px;padding:10px 8px;color:white;overflow:hidden;border-color:#ffffff2e;font-weight:700}
+.theme-btn small{font-weight:400;color:inherit;font-size:12px;opacity:.83}
+.theme-btn.cover{background:linear-gradient(120deg,#443415,#191e2a)}
+.theme-btn.neon{background:linear-gradient(120deg,#79217c,#372774 55%,#195775)}
+.theme-btn.race{background:linear-gradient(115deg,#a4221b 56%,#d53426 56% 60%,#471c1a 60%)}
+.theme-btn.ice{background:linear-gradient(115deg,#f8fcff,#a7cdff);color:#102952}
+.theme-btn.classic{background:black}
+.theme-btn.section{background:linear-gradient(115deg,#2a414e,#172935)}
+.theme-btn[aria-pressed=true]{border-color:#ffbf37;box-shadow:inset 0 0 0 1px #ffbf37}
+.theme-btn:hover{border-color:white}
+.switcher{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.switcher button{justify-content:center;flex:1;white-space:nowrap;padding:8px 12px}
+#poster{display:block;margin:14px auto 0}
+#preview #poster.ice{width:min(100%,55vh)}
+#preview[aria-busy=true] #poster{opacity:.32}
+#preview[aria-busy=true]{cursor:wait}
+@media(max-width:620px){.switcher{display:grid;grid-template-columns:repeat(3,1fr)}.switcher button{padding:7px 2px}}
+@media(max-height:865px){aside{position:static}}
+ 
+.theme-btn.field{color:#ecffaf;background:linear-gradient(108deg,#232e21 60%,#455734 60%)}
+.theme-btn.ruby{color:#ffe6ae;background:linear-gradient(120deg,#96262a,#490b17)}
+.theme-btn.archive{color:#b3fbff;background:linear-gradient(110deg,#156074,#0c2337)}
+.palette .theme-btn:last-child{grid-column:1/-1}
+.theme-btn[aria-pressed=true]{border-color:#ffbe3d;box-shadow:inset 0 0 0 2px #ffbe3d}
+#preview{padding:0 18px 18px;background:#12171d}
+.preview-head{position:sticky;top:0;z-index:2;padding:14px 0 12px;background:#12171df7}
+#savePreview{margin-left:auto}
+#preview #poster.ruby{width:min(100%,39vh)}
+#preview #poster.field{width:min(100%,66vh)}
+#preview .switcher{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:5px}
+#preview .switcher button{padding:7px 2px;min-width:0}
+#preview .switcher button[aria-pressed=true]{outline:1px solid #ffbe3d;outline-offset:1px}
+#preview[aria-busy=true] #savePreview{pointer-events:none;opacity:.5}
+#previewMeta{margin-top:9px;display:block;text-align:center}
+@media(max-width:880px){#preview .switcher{grid-template-columns:repeat(3,minmax(0,1fr))}#preview .switcher button{min-height:34px;padding:4px 0}#preview{padding:0 10px 13px}.preview-head h2{font-size:1rem}.preview-head button,.preview-head .btn{font-size:14px;padding:7px;min-height:34px}}
+@media(max-height:570px){.preview-head{position:static}}
+</style>
+<header><div class="row"><span class="logo">PUBG</span><h1>装备画报</h1><small id="loaded">正在加载图鉴…</small></div>
+<div class="row"><button id="sample">试用模拟截图</button><button id="reset" class="quiet">清空工作区</button></div></header>
+<main><div>
+<section><div class="row"><h2>导入仓库截图</h2><label class="btn primary end" for="files">＋ 添加截图</label><input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden id="files"></div>
+<div class="start">
+<button type="button" id="drop" onclick="$('files').click()"><div><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10M3 17l6-6 5 5 3-3 4 4M20 2v6M17 5h6"/><circle cx="9" cy="7" r="1"/></svg>
+<b>点选或拖入装备截图</b><small>支持多张 JPG、PNG、WebP，也可 Ctrl + V 粘贴</small></div></button>
+<button id="trycover"><div class="art"><img alt="" src="art/h12012019.webp"><img alt="" src="art/h12021016.webp"></div><div class="row between"><strong>试用海报模板</strong><span>示例装备</span></div></button>
+</div>
+<p class="sub privacy">截图与成图仅在当前浏览器处理，不会上传。刷新前请保存清单。</p>
+<nav id="tabs" class="gap"></nav>
+<div id="workspace" hidden><div id="screen"><canvas id="canvas"></canvas></div>
+<div class="row gap"><select id="cat" aria-label="识别分类"><option value="">全部分类</option></select><button id="auto">自动分格识别</button><button id="remove" class="end quiet">移除此图</button></div>
+<div class="gap sub">分格不准时，在图上拖框圈住完整装备区域，填写行列后重新识别。可单独框一件，设为 1 行 1 列。</div>
+<div class="row gap" id="controls"><label>行 <input type="number" min="1" max="30" value="4" id="rows"></label><label>列 <input type="number" min="1" max="30" value="6" id="cols"></label><label>间距 px <input id="gap" type="number" min="0" max="80" value="4"></label><select id="scale" aria-label="图标大小"><option value="0">自动比例</option><option value=".4">40%</option><option value=".5">50%</option><option value=".6">60%</option><option value=".7">70%</option><option value=".8">80%</option><option value=".9">90%</option><option value="1">100%</option></select><button class="primary" id="manual">按框识别</button><button id="apply">应用到同尺寸截图</button></div></div>
+<div id="tip" role="status"></div></section>
+<section><div class="row"><h2>核对装备</h2><button class="end" id="add">从图鉴添加</button></div>
+<p class="sub gap">点击卡片可替换候选、修改简称或标注等级。相似分不代表准确率，待核对项默认不出图。</p>
+<div class="row gap"><select id="filter"><option>全部结果</option><option>待核对</option><option>已选用</option><option>已忽略</option><option>仅当前截图</option></select><input id="query" placeholder="筛选装备或编号" class="grow"><span class="sub" id="info"></span></div>
+<div id="tiles"></div><div id="empty" class="sub">导入截图后，在这里对照原图和图鉴。也可以直接从图鉴选装备。</div><div class="row gap"><button id="prev">上页</button><small id="page"></small><button id="next">下页</button></div>
+</section><footer>非官方试用工具 · 素材权利归 KRAFTON 及相关权利人所有<br>图鉴来源 <a href="https://pubgitems.info/zh-CN" target="_blank" rel="noopener">PUBG Items</a> / <a href="https://pubgassets.com/" target="_blank" rel="noopener">PUBG Assets</a> / <a href="https://pubgs.wang/collection" target="_blank" rel="noopener">PUBGS.WANG</a></footer>
+</div>
+<aside><div><h2>自动作图</h2>
+<div class="row gap"><b class="count" id="total">0</b> 件选用 <small id="dups"></small></div><p id="pending" class="sub"></p>
+<label><small><span id="titlehint">海报标题</span></small><input class="full" id="title" maxlength="48" placeholder="装备精选"></label>
+<label><small>署名 / 水印</small><input id="mark" maxlength="35" class="full" placeholder="可选"></label>
+<label><small>海报模板</small><select id="style" class="full"><option value="cover" selected>横版海报 · 主打武器与载具</option><option value="classic">经典黑底 · 紧凑排列</option><option value="section">分类展示 · 分区标题</option></select></label>
+<div class="row"><label class="grow" id="colwrap"><small>每行数量</small><select class="full" id="columns"><option>6</option><option>8</option><option selected>10</option><option>12</option><option>14</option><option>16</option></select></label><label class="grow"><small>文件格式</small><select class="full" id="format"><option value="png">PNG</option><option value="jpg">JPG</option></select></label></div>
+<div class="sub gap" id="coverhint">横版最多展示 5 件主打、3 款载具及 30 个库存小图。无载具时小图最多 50 个。点击物品设置置顶及顺序。</div><div class="row gap"><button id="view">预览</button><button id="export" class="primary grow">导出高清长图</button></div>
+<p id="result" class="sub gap">保存到当前设备</p></div>
+<div><h2>装备清单</h2><p class="sub gap">可保存选用的编号、简称、置顶和等级。刷新页面会清空未保存内容。</p>
+<div class="row gap"><button id="save">保存清单</button><label for="restore" class="btn">导入清单</label><input id="restore" type="file" accept=".json" hidden></div></div>
+</aside></main>
+<dialog id="edit"><div class="row between"><h2>核对并编辑</h2><button onclick="$('edit').close()">关闭</button></div>
+<div class="row gap"><img id="orig" alt="原截图"><div class="grow"><b id="selected"></b><p id="details" class="sub"></p></div></div>
+<input id="search" class="full gap" placeholder="搜索图鉴替换，清空搜索恢复候选">
+<div id="choices"></div>
+<div class="row"><label class="grow"><small>展示简称</small><input id="label" class="full" maxlength="35" placeholder="默认使用图鉴名称"></label><label><small>等级 · 手动填写</small><input id="level" size="8" maxlength="8" placeholder="5 或 满级"></label><button id="maxlevel" style="align-self:end;background:#ffbe22;color:#101419;font-weight:bold">满级</button></div>
+<div class="row gap"><label><input type="checkbox" id="pin">置顶展示</label><label>海报顺序 <input id="priority" type="number" min="1" max="99" style="width:80px" placeholder="1–99" title="数字越小越靠前，留空自动排列"></label><button id="skip" class="end">忽略此格</button><button id="confirm" class="primary">确认选用</button></div></dialog>
+<dialog id="preview"><div class="preview-head"><div class="row"><h2>海报预览</h2><button id="savePreview" class="primary">下载成图</button><button onclick="$('preview').close()">关闭</button></div><div id="switchHere"></div><small id="previewMeta" role="status"></small></div><img id="poster" alt="装备海报预览"></dialog>
+<div id="mask" hidden><span id="busy"></span></div>
+<script src="poster.js"></script><script src="themes.js"></script>
+<script>
+const $=id=>document.getElementById(id),el=(tag,t,c)=>{let n=document.createElement(tag);if(t!=null)n.textContent=t;if(c)n.className=c;return n};
+let db=new Map(),shots=[],extras=[],current=null,page=0,sel=null,editing=null,demo=false,working=false;
+const canvas=$('canvas'),ctx=canvas.getContext('2d');
+const pic=src=>{let i=new Image();i.src=src;return i};
+function tip(t){$('tip').textContent=t}
+async function busy(label,job){
+ if(working)return;working=true;$('preview').setAttribute('aria-busy','true');$('mask').hidden=false;$('busy').textContent=label;
+ try{await job()}catch(e){alert(e.message||String(e))}finally{$('preview').removeAttribute('aria-busy');working=false;$('mask').hidden=true}
+}
+function read(file){return new Promise((yes,no)=>{let r=new FileReader();r.onload=()=>yes(r.result);r.onerror=no;r.readAsDataURL(file)})}
+const all=()=>shots.flatMap(s=>s.items).concat(extras);
+function chosen(){
+ let out=new Map();
+ for(let it of all())if(it.use&&it.id&&(!out.has(it.id)||it.manual))out.set(it.id,{id:it.id,label:it.label||'',level:it.level||'',pin:!!it.pin,priority:it.priority||0});
+ return [...out.values()]
+}
+function clear(){
+ if(previewURL)URL.revokeObjectURL(previewURL);if(downloadURL)URL.revokeObjectURL(downloadURL);
+ $('poster').removeAttribute('src');$('orig').removeAttribute('src');canvas.width=1;canvas.height=1;editing=null;drag=null;
+ shots=[];extras=[];current=null;demo=false;page=0;
+ $('tabs').replaceChildren();$('drop').hidden=false;$('workspace').hidden=true;tip('');
+ $('filter').selectedIndex=0;for(let id of ['title','mark','query','result']){if(id==='result')$('result').textContent='';else $(id).value=''}
+ styleUI();render()
+}
+function config(){return Object.fromEntries(['rows','cols','gap','scale','cat'].map(k=>[k,$(k).value]))}
+function split(s){
+ let [x,y,w,h]=s.rect||[0,0,s.img.width,s.img.height],{rows,cols,gap}=s.config;
+ rows=+rows;cols=+cols;gap=+gap;
+ if(!Number.isInteger(rows)||!Number.isInteger(cols)||rows<1||cols<1||rows*cols>180||gap<0)return [];
+ let dx=(w+gap)/cols,dy=(h+gap)/rows;if(Math.min(dx,dy)-gap<20)return [];
+ let cells=[];for(let j=0;j<rows;j++)for(let i=0;i<cols;i++)cells.push([Math.round(x+i*dx),Math.round(y+j*dy),Math.round(dx-gap),Math.round(dy-gap)]);
+ return cells
+}
+function draw(){
+ if(!current)return;
+ let s=current,im=s.img;canvas.width=im.width;canvas.height=im.height;ctx.drawImage(im,0,0);
+ ctx.lineWidth=Math.max(2,canvas.width/520);
+ if(s.rect){
+ ctx.fillStyle='#080c12a3';ctx.fillRect(0,0,im.width,im.height);
+ let [x,y,w,h]=s.rect;if(w&&h)ctx.drawImage(im,x,y,w,h,x,y,w,h);
+ ctx.strokeStyle='#ffc050';ctx.strokeRect(...s.rect);for(let b of split(s))ctx.strokeRect(...b)
+ }else for(let m of s.items){ctx.strokeStyle=m.use?'#67e1b5':m.skip?'#aaa':'#ffb736';ctx.strokeRect(...m.box)}
+}
+function focusShot(s){
+ current=s;$('drop').hidden=!!s;$('workspace').hidden=!s;
+ $('tabs').replaceChildren();for(let sh of shots){let b=el('button',sh.name+' · '+sh.items.length,sh===s?'sel':'');b.onclick=()=>focusShot(sh);$('tabs').append(b)}
+ if(s){for(let k in s.config)$(k).value=s.config[k];tip(s.msg||'');draw()}else tip('');
+ page=0;render()
+}
+let drag=null;
+function coord(e){let r=canvas.getBoundingClientRect();return [Math.max(0,Math.min(canvas.width,Math.round((e.clientX-r.left)*canvas.width/r.width))),Math.max(0,Math.min(canvas.height,Math.round((e.clientY-r.top)*canvas.height/r.height)))]}
+canvas.onpointerdown=e=>{drag=coord(e);canvas.setPointerCapture(e.pointerId)};
+canvas.onpointermove=e=>{if(!drag)return;let [x,y]=coord(e);current.rect=[Math.min(x,drag[0]),Math.min(y,drag[1]),Math.abs(x-drag[0]),Math.abs(y-drag[1])];draw()};
+canvas.onpointerup=e=>{if(!drag)return;let [x,y]=coord(e);if(Math.hypot(x-drag[0],y-drag[1])<9){current.rect=null;let m=current.items.find(({box:[a,b,w,h]})=>x>=a&&x<a+w&&y>=b&&y<b+h);if(m)edit(m)}drag=null;draw()};
+canvas.onpointercancel=()=>{drag=null};
+for(let k of Object.keys(config()))$(k).oninput=()=>{if(current){current.config=config();draw()}};
+async function analyze(s,manual){
+ let boxes=manual?split(s):[];
+ if(manual&&!boxes.length)throw Error('请检查框选范围和行列数，每格至少 20 像素，总数最多 180 格。');
+ let list=await recognize(s,boxes);
+ s.items=list.map(m=>({...m,id:m.options[0]?.id,use:m.auto,skip:false,source:s.name}));
+ s.msg=list.length?'找到 '+list.length+' 格。绿框已选用，黄框待核对。点击格子可以修改。':'未找到规则网格。请拖框圈出全部完整格子，填写行列并按框识别。';
+ if(!manual)s.rect=null
+}
+async function addFiles(files,isDemo=false){
+ files=[...files].filter(f=>['image/png','image/jpeg','image/webp'].includes(f.type));
+ if(!files.length)throw Error('请选择 PNG、JPEG 或 WebP 图片');
+ if((isDemo||demo)&&(shots.length||extras.length)){if(!confirm('切换会清空当前工作区，是否继续？'))return;clear()}
+ demo=isDemo;if(demo){$('title').value='模拟库存展示';$('mark').value='测试样张 · 非真实账号'}
+ let prev=current,first;
+ for(let [j,f] of files.entries()){
+  $('busy').textContent='正在识别 '+(j+1)+' / '+files.length+'　'+(f.name||'模拟截图');
+  if(f.size>30*1024*1024)throw Error('单张图片不能超过 30 MB');
+  let img=pic(await read(f));await img.decode();if(img.width*img.height>24500000)throw Error('图片像素过大，请将长图分成多张仓库截图');
+  let s={name:f.name||'模拟截图',img,items:[],config:{...config(),cat:'',scale:'0'},rect:null};
+  if(prev?.rect&&prev.img.width===img.width&&prev.img.height===img.height){s.rect=[...prev.rect];s.config={...prev.config}}
+  await analyze(s,!!s.rect);shots.push(s);if(!first)first=s;focusShot(s)
+ }
+ focusShot(first)
+}
+$('files').onchange=e=>{let f=[...e.target.files];e.target.value='';busy('读取图片',()=>addFiles(f))};
+window.ondragover=e=>e.preventDefault();window.ondrop=e=>{e.preventDefault();if(!$('edit').open)busy('读取截图',()=>addFiles(e.dataTransfer.files))};
+window.onpaste=e=>{if(e.clipboardData.files.length&&!$('edit').open)busy('读取截图',()=>addFiles(e.clipboardData.files))};
+$('sample').onclick=()=>busy('载入模拟截图',async()=>addFiles([await (await fetch('sample.jpg')).blob()],true));
+$('reset').onclick=()=>{if(confirm('清空当前截图和选用结果？已导出的文件会保留。'))clear()};
+$('remove').onclick=()=>{shots=shots.filter(s=>s!==current);focusShot(shots[0]||null)};
+for(let k of ['auto','manual','apply'])$(k).onclick=()=>busy('重新识别',async()=>{
+ let targets=k==='apply'?shots.filter(s=>s.img.width===current.img.width&&s.img.height===current.img.height):[current];
+ if(targets.some(s=>s.items.some(m=>m.manual||m.skip))&&!confirm('重新识别会重置这些截图的人工修改，是否继续？'))return;
+ for(let s of targets){s.config={...current.config};s.rect=current.rect?[...current.rect]:null;await analyze(s,k!=='auto')}
+ focusShot(current)
+});
+function search(r,q){return r&&q.toLowerCase().split(/\s+/).every(w=>[r.id,r.name,r.en,r.cat,r.sub,r.series,r.model].join(' ').toLowerCase().includes(w))}
+function render(){
+ let list=all(),used=chosen().length,wait=list.filter(m=>!m.skip&&!m.use).length;
+ $('total').textContent=used;$('dups').textContent='合并重复 '+(list.filter(m=>m.use).length-used)+' 件';$('pending').textContent=wait+' 格待核对，导出时跳过';
+ let set=list.filter(m=>[true,!m.skip&&!m.use,m.use,m.skip,current?.items.includes(m)][$('filter').selectedIndex]&&(!$('query').value||search(db.get(m.id),$('query').value)));
+ $('empty').hidden=!!set.length;$('empty').textContent=list.length?'没有符合当前筛选的装备':'导入截图后，在这里对照原图和图鉴。也可以直接从图鉴选装备。';
+ $('info').textContent=set.length+' 格';let max=Math.max(1,Math.ceil(set.length/36));page=Math.max(0,Math.min(page,max-1));
+ $('page').textContent=(page+1)+' / '+max;$('prev').disabled=!page;$('next').disabled=page===max-1;$('tiles').replaceChildren();
+ for(let m of set.slice(page*36,page*36+36)){
+  let r=db.get(m.id),card=el('div',null,'card '+(m.use?'auto':m.skip?'skip':'')),pair=el('div',null,'pair');
+  if(m.thumb)pair.append(pic(m.thumb));if(r)pair.append(icon(r.id));
+  let line=el('div',null,'row'),box=el('input');box.type='checkbox';box.checked=!!m.use;box.disabled=!r;
+  box.onclick=e=>{e.stopPropagation();m.use=box.checked;m.skip=!m.use;m.manual=true;render();draw()};
+  let score=m.options.find(o=>o.id===m.id)?.score;
+  line.append(box,el('small',m.use?'已选用':m.skip?'已忽略':m.reason,m.use?'ok':'warn'),el('small',score!=null?score+' 分':'手选','end'));
+  let nm=el('div',null,'nm');
+  nm.append(el('span',(m.pin?'★ ':'')+(m.label||r?.name||'点此指定物品'),'weapon-name'));
+  const rank=String(m.level||'').trim().replace(/^lv\s*\.?\s*/i,'').replace(/(\d)\s*级$/,'$1');
+  if(rank){
+    const symbolic=/^(满级?|max级?)$/i.test(rank);
+    const max=symbolic||(rank==='10'&&r?.series==='成长型'&&r.sub!=='近战');
+    nm.append(el('span',symbolic?'满级':'LV.'+rank,max?'rank max':'rank'))
+  }
+  card.append(pair,nm,line);
+  card.title=m.source+'  '+(r?.name||'');card.tabIndex=0;card.onkeydown=e=>{if(e.key==='Enter')edit(m)};card.onclick=()=>edit(m);$('tiles').append(card)
+ }
+}
+$('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
+for(let id of ['query','filter'])$(id).oninput=()=>{page=0;render()};
+
+function select(id){
+ sel=id;let r=db.get(id);$('selected').textContent=r?.name||'请选择物品';
+ $('details').textContent=r?[r.cat,r.sub,r.series,r.id].filter(Boolean).join(' · '):'可按中文名、英文名、编号或系列检索';
+ for(let b of $('choices').children)b.classList.toggle('sel',b.dataset.id===id)
+}
+function options(){
+ let q=$('search').value.trim(),ids=q||!editing?.options.length?[...db.values()].filter(r=>search(r,q)).sort((a,b)=>q?0:Number(!!b.hi)-Number(!!a.hi)).slice(0,80).map(r=>r.id):editing.options.map(o=>o.id);
+ $('choices').replaceChildren();
+ for(let id of ids){
+  let b=el('button'),r=db.get(id),s=editing?.options.find(o=>o.id===id)?.score;
+  b.dataset.id=id;b.title=r.id;b.append(icon(id),el('div',r.name),el('small',s!=null?s+' 分':r.sub));
+  b.onclick=()=>{if(sel!==id){$('label').value='';$('level').value=''}select(id)};$('choices').append(b)
+ }
+ select(sel)
+}
+function priority(){return Math.max(0,Math.min(99,Math.floor(+$('priority').value)||0))}
+$('priority').oninput=()=>{if(priority())$('pin').checked=true};
+function edit(m){
+ $('priority').value=m?.priority||'';
+ editing=m;sel=m?.id;$('search').value='';$('label').value=m?.label||'';$('pin').checked=!!m?.pin;$('level').value=m?.level||'';
+ $('orig').hidden=!m?.thumb;if(m?.thumb)$('orig').src=m.thumb;$('skip').hidden=!m;
+ options();$('edit').showModal()
+}
+$('maxlevel').onclick=()=>{$('level').value='满级'};
+$('add').onclick=()=>{if(demo){if(!confirm('退出示例并开始自己的清单？'))return;clear()}edit(null)};$('search').oninput=options;
+$('skip').onclick=()=>{editing.use=false;editing.skip=true;$('edit').close();render();draw()};
+$('confirm').onclick=()=>{
+ if(!sel)return alert('请选择一个候选');
+ let m=editing||{source:'图鉴',options:[]};
+ for(let t of all())if(t.use&&t.id===sel)Object.assign(t,{label:$('label').value,level:$('level').value,pin:$('pin').checked,priority:priority()});
+ Object.assign(m,{id:sel,label:$('label').value,level:$('level').value,pin:$('pin').checked,priority:priority(),use:true,skip:false,manual:true});
+ if(!editing)extras.push(m);$('edit').close();render();draw()
+};
+const offline=location.hostname==='127.0.0.1'&&document.getElementById('exit')!==null;
+const chooser=$('style');
+const palette=el('div',null,'palette');
+chooser.parentElement.after(palette);
+ chooser.hidden=true;palette.setAttribute('role','group');palette.setAttribute('aria-label','海报模板');
+chooser.replaceChildren();
+const toolsBar=el('div',null,'switcher');
+$('switchHere').append(toolsBar);
+const hints=$('coverhint').textContent;
+for(const [id,name,kind] of templates){
+ chooser.add(new Option(name+' · '+kind,id));
+ for(const group of [palette,toolsBar]){
+  const b=el('button',null,'theme-btn '+id);
+  b.dataset.style=id;
+  b.append(el('span',name));
+  if(group===palette)b.append(el('small',kind));
+  b.onclick=()=>{
+   if(working||chooser.value===id)return;
+   chooser.value=id;styleUI();
+   if($('preview').open)$('view').click()
+  };
+  group.append(b)
+ }
+}
+function styleUI(){
+ const [id,name,kind,dim]=templates.find(t=>t[0]===chooser.value)||templates[0];
+ const fixed=!!dim;
+ $('colwrap').hidden=fixed;$('coverhint').hidden=!fixed;
+ $('coverhint').textContent=id==='cover'?hints:({ice:'适合手机查看，浅色竖版。',race:'整车优先，无整车时放大主打装备。',neon:'武器大图置顶，霓虹灯光背景。'}[id]||'')+'最多 5 件主打、3 辆车和 30 个小图，无车时最多 50 个小图。';
+ if(editions[id]){$('coverhint').hidden=false;$('coverhint').textContent=editions[id][3]}
+ $('export').textContent=id==='field'?'导出方形封面':'导出'+(fixed?kind+'海报':'高清长图');
+ $('titlehint').textContent=fixed?'海报标题':'标题 · 留空隐藏';
+ $('result').textContent=(dim?dim+' px':offline?'宽度 1800 px':'最长边不超过 15,000 px')+(offline&&!special(id)?' · 保存至 exports 文件夹':' · 下载到当前设备');
+ $('preview').querySelector('h2').textContent=name+' · 预览';
+ $('poster').className=id;
+ for(const b of document.querySelectorAll('.theme-btn'))b.setAttribute('aria-pressed',String(b.dataset.style===id))
+}
+chooser.onchange=styleUI;styleUI();
+function plan(){
+ let items=chosen();if(!items.length)throw Error('请先选用装备');
+ return {title:$('title').value,mark:$('mark').value,style:$('style').value,format:$('format').value,cols:+$('columns').value,items}
+}
+let previewURL,downloadURL;
+function filename(opts){
+ return 'PUBG-'+templates.find(t=>t[0]===opts.style)[1]+'-'+Date.now()+'.'+opts.format
+}
+$('savePreview').onclick=()=>{
+ if(working||!previewURL)return;
+ if(offline&&!special(chooser.value)){$('preview').close();$('export').click();return}
+ const a=el('a');a.href=previewURL;a.download=filename(plan());document.body.append(a);a.click();a.remove()
+};
+
+$('view').onclick=()=>busy('正在生成海报',async()=>{
+ const opts=plan(),dlg=$('preview'),save=$('savePreview'),meta=$('previewMeta');
+ const wasOpen=dlg.open;
+ save.disabled=true;meta.textContent='正在生成预览…';
+ let url;
+ try{
+  const blob=await compose(opts);
+  url=URL.createObjectURL(blob);const next=pic(url);await next.decode();
+  if(previewURL)URL.revokeObjectURL(previewURL);
+  $('poster').src=previewURL=url;
+  const localExport=offline&&!special(opts.style);
+  const count=opts.items.length,cap=editions[opts.style]?.[4];
+  const skip=cap?Math.max(0,count-cap):0;
+  meta.textContent=(localExport?'预览尺寸 ':'')+next.naturalWidth+' × '+next.naturalHeight+' px · '+opts.format.toUpperCase()+(skip?' · 另有 '+skip+' 件未展示，切换长图可看全部':'');
+  save.textContent=localExport?'导出成图':'下载 '+opts.format.toUpperCase();save.disabled=false;
+  if(!wasOpen)dlg.showModal();dlg.scrollTop=0
+ }catch(e){
+  if(url)URL.revokeObjectURL(url);
+  if(wasOpen)dlg.close();throw e
+ }
+});
+$('export').onclick=()=>busy('正在导出',async()=>{
+ const opts=plan(),blob=await compose(opts),a=el('a','点击保存成图');
+ if(downloadURL)URL.revokeObjectURL(downloadURL);
+ a.href=downloadURL=URL.createObjectURL(blob);a.download=filename(opts);
+ $('result').replaceChildren('若下载未开始，',a);a.click()
+});
+$('save').onclick=()=>busy('保存清单',async()=>{
+ let a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(plan(),null,2)],{type:'application/json'}));a.download='PUBG-装备清单.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+});
+function importPlan(d,isDemo=false){
+ if(!Array.isArray(d.items)||!d.items.length||d.items.length>3500||d.items.some(i=>!db.has(i.id)))throw Error('清单中存在未知装备，请检查文件');
+ if((shots.length||extras.length)&&!confirm('导入清单将替换当前工作区，是否继续？'))return false;clear();demo=isDemo;
+ extras=d.items.map(i=>({id:i.id,label:String(i.label||''),level:String(i.level||''),pin:!!i.pin,priority:Number(i.priority)||0,use:true,manual:true,skip:false,options:[],source:'清单'}));
+ for(let k of ['title','mark','style','format'])if(d[k])$(k).value=String(d[k]).slice(0,48);if(!$('style').value)$('style').value='cover';if(!$('format').value)$('format').value='png';$('columns').value=[6,8,10,12,14,16].includes(+d.cols)?d.cols:10;styleUI();render();return true
+}
+$('restore').onchange=e=>busy('读取清单',async()=>{
+ const f=e.target.files[0];e.target.value='';if(f)importPlan(JSON.parse(await f.text()))
+});
+$('trycover').onclick=async()=>{
+ let ok=false;
+ await busy('加载模拟装备',async()=>{ok=importPlan({...await (await fetch('demo.json')).json(),style:chooser.value},true)});
+ if(ok)$('view').click()
+};
+busy('正在载入图鉴',async()=>{
+ let data=await (await fetch('catalog.json')).json();db=new Map(data.map((r,idx)=>[r.id,{...r,idx}]));
+ for(let c of new Set(data.map(r=>r.cat)))$('cat').add(new Option(c,c));
+ $('loaded').textContent=data.length.toLocaleString()+' 件装备 · 在线试用';render()
+});
+</script></html>
