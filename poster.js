@@ -294,12 +294,13 @@ function clipItem(img,box,kind,ordinal,source){
  const cut=c.toDataURL('image/png');
  return {id:'fragment-'+(++fragmentSeq),cut,kind,ordinal,box,thumb:cut,use:true,skip:false,options:[],source}
 }
-function detectSheet(s){
+async function detectSheet(s){
  const w=s.img.naturalWidth,h=s.img.naturalHeight;
  const c=el('canvas'),k=Math.min(1,1440/w,4096/h);
  c.width=Math.round(w*k);c.height=Math.round(h*k);
  const a=c.getContext('2d');a.drawImage(s.img,0,0,c.width,c.height);
- const sheet=sheetBoxes(a.getImageData(0,0,c.width,c.height).data,c.width,c.height);
+ const px=a.getImageData(0,0,c.width,c.height).data;
+ const sheet=sheetBoxes(px,c.width,c.height);
  if(!sheet)return false;
  const {headers,cells,cols}=sheet;
  function clips(boxes,kind){
@@ -313,6 +314,7 @@ function detectSheet(s){
  s.items=clips(headers,'通行证').concat(clips(cells,'装备'));
  s.rect=null;
  s.msg='识别到装备长图，已按原图选用 '+(headers.length?headers.length+' 张通行证和 ':'')+cells.length+' 个装备格。保留图中文字和遮挡，未推断名称或等级。点击卡片可调整。';
+ await classifySheet(s,px,c.width,sheet);
  if(!chosen().length&&chooser.value==='cover'&&!pickedTemplate){
   chooser.value='classic';$('columns').value=String([6,8,10,12,14,16].reduce((a,b)=>Math.abs(a-cols)<Math.abs(b-cols)?a:b));styleUI()
  }
@@ -368,4 +370,157 @@ async function clipsLong(o,items){
  }
  txt(o.mark,1760,y+27,30,1720,dim,'right');
  return blob(o.format)
+}
+
+function shapeVector(px,stride,[x,y,w,h]){
+ let l=w,t=h,r=-1,b=-1;
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+  const k=((j+y)*stride+x+i)*4;
+  if(Math.max(px[k],px[k+1],px[k+2])*px[k+3]<48*255)continue;
+  if(i<l)l=i;if(i>r)r=i;if(j<t)t=j;if(j>b)b=j
+ }
+ const v=new Float32Array(192),out=new Int8Array(192);
+ if(r-l<3||b-t<3)return out;
+ const span=Math.max(b-t,r-l)+1,dx=(span-r-l)/2,dy=(span-b-t)/2;
+ for(let j=t;j<=b;j++)for(let i=l;i<=r;i++){
+  const k=((j+y)*stride+x+i)*4,a=px[k+3]/255;
+  const R=px[k]*a,G=px[k+1]*a,B=px[k+2]*a;
+  const u=Math.max(R,G,B);
+  if(u<22)continue;
+  const p=Math.floor((j+dy)*8/span)*8+Math.floor((i+dx)*8/span);
+  v[p]+=.45*u+.55*Math.min(190,3*u);
+  v[p+64]+=(R-B)*.65;v[p+128]+=(G-(R+B)*.5)*.7
+ }
+ const z=260/(Math.hypot(...v)||1);
+ for(let i=0;i<v.length;i++)out[i]=Math.max(-127,Math.min(127,Math.round(z*v[i])));
+ return out
+}
+
+function shapeClass(v,data,refs){
+ let top=-1,best=0,second=0;
+ const scores=new Float32Array(categoryTree().size+1);
+ for(let i=0;i<refs.length;i++){
+  let sum=0;
+  for(let k=0,p=i*192;k<192;k++)sum+=v[k]*data[p+k];
+  if(sum>best){top=i;best=sum}
+  const c=refs[i].group;
+  if(sum>scores[c])scores[c]=sum
+ }
+ if(top<0)return {};
+ const {cat,sub,group}=refs[top];
+ scores[group]=0;second=Math.max(...scores);
+ return {cat,sub,score:Math.round(best/676),gap:Math.round((best-second)/676)}
+}
+let tree,indexData,activeGroup='',activeType='';
+function categoryTree(){
+ if(!tree){
+  tree=new Map();
+  for(const r of db.values()){
+   if(!tree.has(r.cat))tree.set(r.cat,new Set());
+   if(r.sub&&r.sub!==r.cat)tree.get(r.cat).add(r.sub)
+  }
+ }
+ return tree
+}
+async function classifySheet(s,px,stride,sheet){
+ try{
+  if(!indexData){
+   const response=await fetch('categories.bin');
+   if(!response.ok)throw Error('分类索引未加载');
+   const data=new Int8Array(await response.arrayBuffer());
+   const names=[...categoryTree().keys()];
+   const refs=[...db.values()].filter(r=>Number.isInteger(r.idx)).sort((a,b)=>a.idx-b.idx)
+    .map(r=>({cat:r.cat,sub:r.sub,group:names.indexOf(r.cat)}));
+   if(!refs.length||data.length!==refs.length*192)throw Error('分类索引版本不符');
+   indexData={data,refs}
+  }
+  const {data,refs}=indexData;
+  for(const [i,[x,y,w,h]] of sheet.cells.entries()){
+   if(i%12===0){
+    $('busy').textContent='正在按图标分类 '+(i+1)+' / '+sheet.cells.length;
+    await new Promise(done=>setTimeout(done,0))
+   }
+   // Ignore captions below the icon. Never replace the crop with a guessed identity.
+   const v=shapeVector(px,stride,[x,y,w,Math.floor(h*.78)]);
+   const m=shapeClass(v,data,refs);
+   if(m.score>=92&&m.gap>=1){
+    const item=s.items[sheet.headers.length+i];
+    item.category={cat:m.cat,sub:m.sub===m.cat?'':m.sub,guess:true}
+   }
+  }
+ }catch(e){
+  console.warn(e);
+  s.msg+=' 分类索引暂不可用，可手动分类。'
+ }
+}
+function cleanGroup(c){
+ if(c?.cat==='未分类')return {cat:'未分类'};
+ if(!c||!categoryTree().has(c.cat))return null;
+ return {cat:c.cat,sub:categoryTree().get(c.cat).has(c.sub)?c.sub:'',guess:c.guess===true}
+}
+function itemGroup(m){
+ if(m.cut)return m.category||(m.kind==='通行证'?{cat:'通行证'}:{cat:'未分类'});
+ return db.get(m.id)||{cat:'未分类'}
+}
+function groupLabel(m){
+ const {cat,sub,guess}=itemGroup(m);
+ return [guess?'推测':'',cat,sub!==cat?sub:''].filter(Boolean).join(' · ')
+}
+function resetGroups(){activeGroup=activeType='';page=0}
+function resetResults(){
+ resetGroups();$('filter').selectedIndex=0;$('query').value='';render()
+}
+function filterGroups(list){
+ const bar=$('groups'),type=$('subgroup'),state=$('filter').selectedIndex,q=$('query').value.trim();
+ const counts=new Map(),subs=new Map();
+ const pool=list.filter(m=>{
+  if(![true,!m.skip&&!m.use,m.use,m.skip,current?.items.includes(m)][state])return false;
+  const r=itemGroup(m);
+  if(q&&!search({...r,name:[m.label,m.cut?m.kind+' '+m.ordinal:r.name,m.cut?m.ordinal:''].join(' ')},q))return false;
+  counts.set(r.cat,(counts.get(r.cat)||0)+1);
+  if(r.cat===activeGroup&&r.sub&&r.sub!==r.cat)subs.set(r.sub,(subs.get(r.sub)||0)+1);
+  return true
+ });
+ const order=['武器','载具','服饰','装备','外貌与大厅','通行证','表情与喷漆','名牌与徽章','奖牌','套装与礼包','宝箱与钥匙','货币与道具','未分类'];
+ bar.replaceChildren();
+ $('groupPanel').hidden=!list.length;
+ for(const cat of ['',...new Set([...order,...counts.keys()])]){
+  if(cat&&!counts.has(cat)&&activeGroup!==cat)continue;
+  const button=el('button',cat||'全部');
+  button.append(el('span',cat?counts.get(cat)||0:pool.length));
+  button.setAttribute('aria-pressed',String(cat===activeGroup));
+  button.onclick=()=>{resetGroups();activeGroup=cat;render()};
+  bar.append(button)
+ }
+ if(activeType&&!subs.has(activeType))subs.set(activeType,0);
+ type.replaceChildren(new Option('全部细分',''));
+ for(const [name,n] of subs)type.add(new Option(name+' ('+n+')',name));
+ type.hidden=!subs.size;type.value=activeType;
+ type.onchange=()=>{activeType=type.value;page=0;render()};
+ $('resetGroups').hidden=!(activeGroup||q||state);
+ $('resetGroups').onclick=resetResults;
+ $('groupHint').textContent=(list.some(m=>m.cut)?'裁片分类仅供参考，点卡片可修改。':'')+'筛选只影响列表，导出仍按全部已选用装备。';
+ return activeGroup?pool.filter(m=>{
+  const r=itemGroup(m);return r.cat===activeGroup&&(!activeType||r.sub===activeType)
+ }):pool
+}
+function editGroup(m){
+ const a=$('editGroup'),b=$('editType');
+ $('groupEdit').hidden=!m?.cut;
+ if(!m?.cut)return;
+ const c=itemGroup(m);
+ a.replaceChildren(new Option('未分类','未分类'));
+ for(const cat of categoryTree().keys())a.add(new Option(cat,cat));
+ a.value=c.cat;
+ a.onchange=()=>{
+  b.replaceChildren(new Option('不指定细分',''));
+  for(const sub of categoryTree().get(a.value)||[])b.add(new Option(sub,sub));
+  b.hidden=b.options.length===1
+ };
+ a.onchange();b.value=c.sub||''
+}
+function saveGroup(m){
+ const cat=$('editGroup').value,sub=$('editType').value,old=itemGroup(m);
+ if(cat===old.cat&&sub===(old.sub||''))return;
+ m.category=cleanGroup({cat,sub})||{cat:'未分类'}
 }
