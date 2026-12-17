@@ -1,4 +1,4 @@
-importScripts('grid-ocr.js?v=ocr1');
+importScripts('grid-ocr.js?v=ocr2');
 // All pixel data stays in a dedicated local browser worker.
 function locate(p,w,h){
  const n=w*h,g=new Uint8Array(n),min=Math.max(26,Math.min(w,h)*.049);

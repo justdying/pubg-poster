@@ -17,7 +17,7 @@ async function recognize(s,boxes){
  const ids=records.map(r=>!s.config.cat||s.config.cat===r.cat?r.id:null);
  // Keep dimensions of tiny manually selected tiles.
  const res=await new Promise((resolve,reject)=>{
-  worker??=new Worker('recognize.js?v=ocr1');
+  worker??=new Worker('recognize.js?v=ocr2');
   worker.onerror=()=>{worker.terminate();worker=null;reject(Error('识别模块未加载，请刷新页面重试'))};
   worker.onmessage=({data})=>{
    if(data.step)$('busy').textContent=data.step;

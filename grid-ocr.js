@@ -144,18 +144,38 @@ async function decodeText({session,chars},patch){
 }
 let cached;
 async function readAsset(name,step){
- const res=await fetch(name,{signal:AbortSignal.timeout(120000)});
- if(!res.ok)throw Error('OCR 数据暂时不可用');
- if(!res.body)return new Uint8Array(await res.arrayBuffer());
- const reader=res.body.getReader(),chunks=[];let total=0;
- for(;;){
-  const {done,value}=await reader.read();
-  if(done)break;
-  chunks.push(value);total+=value.length;step(value.length)
+ // Retry once after network stalls, without penalising slow steady downloads.
+ let delivered=0;
+ for(let attempt=0;attempt<2;attempt++){
+  const controller=new AbortController();
+  let timer;
+  function arm(){clearTimeout(timer);timer=setTimeout(()=>controller.abort(),75000)}
+  try{
+   arm();
+   const packed=name.endsWith('.wasm')&&typeof DecompressionStream==='function'&&!attempt;
+   const url=packed?'ocr/runtime-gzip.bin':name;
+   const res=await fetch(url,{signal:controller.signal});
+   if(!res.ok)throw Error('OCR 数据暂时不可用');
+   let stream=res.body;
+   if(!stream)stream=new Blob([await res.arrayBuffer()]).stream();
+   if(packed)stream=stream.pipeThrough(new DecompressionStream('gzip'));
+   const reader=stream.getReader(),chunks=[];let total=0;
+   for(;;){
+    const {done,value}=await reader.read();
+    if(done)break;
+    arm();chunks.push(value);total+=value.length;
+    if(total>delivered){step(total-delivered);delivered=total}
+   }
+   if(name.endsWith('.wasm')&&total!==10551547||name.endsWith('.onnx')&&total!==10857958)throw Error('文字模型下载不完整');
+   const bytes=new Uint8Array(total);let pos=0;
+   for(const v of chunks){bytes.set(v,pos);pos+=v.length}
+   return bytes
+  }catch(e){
+   controller.abort();
+   if(attempt)throw e;
+   step(0,true)
+  }finally{clearTimeout(timer)}
  }
- const a=new Uint8Array(total);let pos=0;
- for(const v of chunks){a.set(v,pos);pos+=v.length}
- return a
 }
 async function loadEngine(progress){
  if(cached)return cached;
@@ -163,9 +183,10 @@ async function loadEngine(progress){
  if(typeof ort==='undefined')importScripts('ocr/ort.wasm.min.js');
  ort.env.wasm.numThreads=1;ort.env.wasm.simd=true;
  let bytes=0,last=-1;
- function step(n){
+ function step(n,retry){
+  if(retry){progress('连接中断，正在自动重试…');return}
   bytes+=n;const mb=Math.floor(bytes/1048576);
-  if(mb>last){last=mb;progress('正在加载文字识别和图标索引　'+mb+' / 23 MB')}
+  if(mb>last){last=mb;progress('正在准备文字识别和图标索引　'+mb+' / 23 MB')}
  }
  const [model,wasm,shapes]=await Promise.all(['ocr/rec.onnx','ocr/ort-wasm-simd.wasm','categories.bin'].map(name=>readAsset(name,step)));
  progress('正在准备文字识别…');

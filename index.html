@@ -108,7 +108,7 @@ button:disabled,button:disabled:hover{opacity:.55;cursor:not-allowed}
 <div class="row gap"><select id="cat" aria-label="识别分类"><option value="">全部分类</option></select><button id="auto">自动分格识别</button><button id="remove" class="end quiet">移除此图</button></div>
 <div class="gap sub">分格不准时，在图上拖框圈住完整装备区域，填写行列后重新识别。可单独框一件，设为 1 行 1 列。</div>
 <div class="row gap" id="controls"><label>行 <input type="number" min="1" max="30" value="4" id="rows"></label><label>列 <input type="number" min="1" max="30" value="6" id="cols"></label><label>间距 px <input id="gap" type="number" min="0" max="80" value="4"></label><select id="scale" aria-label="图标大小"><option value="0">自动比例</option><option value=".4">40%</option><option value=".5">50%</option><option value=".6">60%</option><option value=".7">70%</option><option value=".8">80%</option><option value=".9">90%</option><option value="1">100%</option></select><button class="primary" id="manual">按框识别</button><button id="useRect">直接使用框选图片</button><button id="apply">应用到同尺寸截图</button></div></div>
-<p class="sub gap">彩色装备卡会在本机识别下方名称、斜角等级和道具数量。首次按需加载约 23 MB，导出前请核对。</p>
+<p class="sub gap">彩色装备卡会在本机识别下方名称、斜角等级和道具数量。首次按需加载约 16–23 MB，导出前请核对。</p>
 <div id="tip" role="status"></div></section>
 <section><div class="row"><h2>核对装备</h2><button class="end" id="add">从图鉴添加</button></div>
 <p class="sub gap">点击卡片可替换候选、修改简称或标注等级。相似分不代表准确率，待核对项默认不出图。</p>
@@ -141,7 +141,7 @@ button:disabled,button:disabled:hover{opacity:.55;cursor:not-allowed}
 <div class="row gap"><label><input type="checkbox" id="pin">置顶展示</label><label>海报顺序 <input id="priority" type="number" min="1" max="99" style="width:80px" placeholder="1–99" title="数字越小越靠前，留空自动排列"></label><button id="skip" class="end">忽略此格</button><button id="confirm" class="primary">确认选用</button></div></dialog>
 <dialog id="preview"><div class="preview-head"><div class="row"><h2>海报预览</h2><button id="savePreview" class="primary">下载成图</button><button onclick="$('preview').close()">关闭</button></div><div id="switchHere"></div><small id="previewMeta" role="status"></small></div><img id="poster" alt="装备海报预览"></dialog>
 <div id="mask" hidden><span id="busy"></span></div>
-<script src="grid-ocr.js?v=ocr1"></script><script src="poster.js?v=ocr1"></script><script src="themes.js"></script>
+<script src="grid-ocr.js?v=ocr2"></script><script src="poster.js?v=ocr2"></script><script src="themes.js"></script>
 <script>
 const $=id=>document.getElementById(id),el=(tag,t,c)=>{let n=document.createElement(tag);if(t!=null)n.textContent=t;if(c)n.className=c;return n};
 let db=new Map(),shots=[],extras=[],current=null,page=0,sel=null,editing=null,demo=false,working=false;
