@@ -108,13 +108,14 @@ button:disabled,button:disabled:hover{opacity:.55;cursor:not-allowed}
 <div class="row gap"><select id="cat" aria-label="识别分类"><option value="">全部分类</option></select><button id="auto">自动分格识别</button><button id="remove" class="end quiet">移除此图</button></div>
 <div class="gap sub">分格不准时，在图上拖框圈住完整装备区域，填写行列后重新识别。可单独框一件，设为 1 行 1 列。</div>
 <div class="row gap" id="controls"><label>行 <input type="number" min="1" max="30" value="4" id="rows"></label><label>列 <input type="number" min="1" max="30" value="6" id="cols"></label><label>间距 px <input id="gap" type="number" min="0" max="80" value="4"></label><select id="scale" aria-label="图标大小"><option value="0">自动比例</option><option value=".4">40%</option><option value=".5">50%</option><option value=".6">60%</option><option value=".7">70%</option><option value=".8">80%</option><option value=".9">90%</option><option value="1">100%</option></select><button class="primary" id="manual">按框识别</button><button id="useRect">直接使用框选图片</button><button id="apply">应用到同尺寸截图</button></div></div>
+<p class="sub gap">彩色装备卡会在本机识别下方名称、斜角等级和道具数量。首次按需加载约 23 MB，导出前请核对。</p>
 <div id="tip" role="status"></div></section>
 <section><div class="row"><h2>核对装备</h2><button class="end" id="add">从图鉴添加</button></div>
 <p class="sub gap">点击卡片可替换候选、修改简称或标注等级。相似分不代表准确率，待核对项默认不出图。</p>
 <div id="groupPanel" class="gap" hidden><div id="groups" class="row" role="group" aria-label="结果分类"></div><p class="sub" id="groupHint"></p></div>
 <div class="row gap"><select id="subgroup" aria-label="细分分类" hidden></select><select id="filter" aria-label="结果状态"><option>全部结果</option><option>待核对</option><option>已选用</option><option>已忽略</option><option>仅当前截图</option></select><input id="query" placeholder="搜名称、简称、分类或编号" class="grow"><button id="resetGroups" hidden>清除筛选</button><span class="sub" id="info"></span></div>
 <div id="reviewArea" class="row gap"><button id="reviewNow" hidden>只看待核对</button><button id="choosePage" hidden></button></div><div id="tiles"></div><div id="empty" class="sub">导入游戏截图或黑底装备长图，也可以直接从图鉴选装备。</div><div class="row gap"><button id="prev">上页</button><small id="page"></small><button id="next">下页</button></div>
-</section><footer>非官方试用工具 · 素材权利归 KRAFTON 及相关权利人所有<br>图鉴来源 <a href="https://pubgitems.info/zh-CN" target="_blank" rel="noopener">PUBG Items</a> / <a href="https://pubgassets.com/" target="_blank" rel="noopener">PUBG Assets</a> / <a href="https://pubgs.wang/collection" target="_blank" rel="noopener">PUBGS.WANG</a></footer>
+</section><footer>非官方试用工具 · 素材权利归 KRAFTON 及相关权利人所有<br>图鉴来源 <a href="https://pubgitems.info/zh-CN" target="_blank" rel="noopener">PUBG Items</a> / <a href="https://pubgassets.com/" target="_blank" rel="noopener">PUBG Assets</a> / <a href="https://pubgs.wang/collection" target="_blank" rel="noopener">PUBGS.WANG</a> · <a href="ocr/notices.txt" target="_blank" rel="noopener">文字识别许可</a></footer>
 </div>
 <aside><div><h2>自动作图</h2>
 <div class="row gap"><b class="count" id="total">0</b> 件选用 <small id="dups"></small></div><p id="pending" class="sub"></p>
@@ -127,19 +128,20 @@ button:disabled,button:disabled:hover{opacity:.55;cursor:not-allowed}
 <div class="row"><label class="grow" id="colwrap"><small>每行数量</small><select class="full" id="columns"><option>6</option><option>8</option><option selected>10</option><option>12</option><option>14</option><option>16</option></select></label><label class="grow"><small>文件格式</small><select class="full" id="format"><option value="png">PNG</option><option value="jpg">JPG</option></select></label></div>
 <div class="sub gap" id="coverhint">横版最多展示 5 件主打、3 款载具及 30 个库存小图。无载具时小图最多 50 个。点击物品设置置顶及顺序。</div><div class="row gap"><button id="view">预览</button><button id="export" class="primary grow">导出高清长图</button></div>
 <p id="result" class="sub gap">保存到当前设备</p></div>
-<div><h2>装备清单</h2><p class="sub gap">清单会保存编号、简称、等级和选用的原图裁片。刷新页面会清空未保存内容。</p>
+<div><h2>装备清单</h2><p class="sub gap">清单会保存编号、简称、等级、数量和选用的原图裁片。刷新页面会清空未保存内容。</p>
 <div class="row gap"><button id="save">保存清单</button><label for="restore" class="btn">导入清单</label><input id="restore" type="file" accept=".json" hidden></div></div>
 </aside></main>
 <dialog id="edit"><div class="row between"><h2>核对并编辑</h2><button onclick="$('edit').close()">关闭</button></div>
 <div class="row gap"><img id="orig" alt="原截图"><div class="grow"><b id="selected"></b><p id="details" class="sub"></p></div></div>
+<p id="ocrReadout" class="gap sub" hidden></p>
 <div id="groupEdit" class="row gap" hidden><small>裁片分类</small><select id="editGroup" aria-label="裁片分类"></select><select id="editType" aria-label="裁片细分"></select></div>
 <input id="search" class="full gap" placeholder="搜索图鉴替换，清空搜索恢复候选">
 <div id="choices"></div>
-<div class="row"><label class="grow"><small>展示简称</small><input id="label" class="full" maxlength="35" placeholder="默认使用图鉴名称"></label><label><small>等级 · 手动填写</small><input id="level" size="8" maxlength="8" placeholder="5 或 满级"></label><button id="maxlevel" style="align-self:end;background:#ffbe22;color:#101419;font-weight:bold">满级</button></div>
+<div class="row"><label class="grow"><small>展示简称</small><input id="label" class="full" maxlength="35" placeholder="默认使用图鉴名称"></label><label><small>等级 · 可修改</small><input id="level" size="8" maxlength="8" placeholder="5 或 满级"></label><label><small>数量</small><input id="amount" inputmode="numeric" size="6" maxlength="9" placeholder="选填"></label><button id="maxlevel" style="align-self:end;background:#ffbe22;color:#101419;font-weight:bold">满级</button></div>
 <div class="row gap"><label><input type="checkbox" id="pin">置顶展示</label><label>海报顺序 <input id="priority" type="number" min="1" max="99" style="width:80px" placeholder="1–99" title="数字越小越靠前，留空自动排列"></label><button id="skip" class="end">忽略此格</button><button id="confirm" class="primary">确认选用</button></div></dialog>
 <dialog id="preview"><div class="preview-head"><div class="row"><h2>海报预览</h2><button id="savePreview" class="primary">下载成图</button><button onclick="$('preview').close()">关闭</button></div><div id="switchHere"></div><small id="previewMeta" role="status"></small></div><img id="poster" alt="装备海报预览"></dialog>
 <div id="mask" hidden><span id="busy"></span></div>
-<script src="poster.js?v=groups1"></script><script src="themes.js"></script>
+<script src="grid-ocr.js?v=ocr1"></script><script src="poster.js?v=ocr1"></script><script src="themes.js"></script>
 <script>
 const $=id=>document.getElementById(id),el=(tag,t,c)=>{let n=document.createElement(tag);if(t!=null)n.textContent=t;if(c)n.className=c;return n};
 let db=new Map(),shots=[],extras=[],current=null,page=0,sel=null,editing=null,demo=false,working=false;
@@ -154,7 +156,7 @@ function read(file){return new Promise((yes,no)=>{let r=new FileReader();r.onloa
 const all=()=>shots.flatMap(s=>s.items).concat(extras);
 function chosen(){
  let out=new Map();
- for(let it of all())if(it.use&&it.id&&(!out.has(it.id)||it.manual))out.set(it.id,{...(it.cut?{category:it.category,cut:it.cut,ordinal:it.ordinal,kind:it.kind,rowStart:it.rowStart,sourceCols:it.sourceCols}:{}),id:it.id,label:it.label||'',level:it.level||'',pin:!!it.pin,priority:it.priority||0});
+ for(let it of all())if(it.use&&it.id&&(!out.has(it.id)||it.manual))out.set(it.id,{...(it.cut?{category:it.category,cut:it.cut,ordinal:it.ordinal,kind:it.kind,rowStart:it.rowStart,sourceCols:it.sourceCols}:{}),id:it.id,label:it.label||'',level:it.level||'',amount:it.amount||'',pin:!!it.pin,priority:it.priority||0});
  return [...out.values()]
 }
 let pickedTemplate=false;
@@ -258,6 +260,7 @@ async function analyze(s,manual){
  let list=await recognize(s,boxes);
  s.items=list.map(m=>({...m,id:m.options[0]?.id,use:m.auto,skip:false,source:s.name}));
  s.msg=list.length?'找到 '+list.length+' 格。绿框已选用，黄框待核对。点击格子可以修改。':'未找到规则网格。请拖框圈出全部完整格子，填写行列并按框识别。';
+ if(s.notice)s.msg+=' '+s.notice;
  if(!manual)s.rect=null;
  if(!list.length)s.msg='没找到规则网格。可拖框选中装备后点「直接使用框选图片」，或设置行列数后按框识别。'
 }
@@ -316,6 +319,8 @@ function render(){
   line.append(box,el('small',m.use?'已选用':m.skip?'已忽略':m.reason,m.use?'ok':'warn'),el('small',m.cut?'原图裁片':score!=null?score+' 分':'手选','end'));
   let nm=el('div',null,'nm');
   nm.append(el('span',(m.pin?'★ ':'')+(m.label||r?.name||'点此指定物品'),'weapon-name'));
+  if(m.amount)nm.append(el('span','×'+m.amount,'rank'));
+  if(m.badge==='异色'&&m.id===m.options[0]?.id)nm.append(el('span','异色','rank max'));
   const rank=String(m.level||'').trim().replace(/^lv\s*\.?\s*/i,'').replace(/(\d)\s*级$/,'$1');
   if(rank){
     const symbolic=/^(满级?|max级?)$/i.test(rank);
@@ -341,13 +346,16 @@ function options(){
  for(let id of ids){
   let b=el('button'),r=db.get(id),s=editing?.options.find(o=>o.id===id)?.score;
   b.dataset.id=id;b.title=r.id;b.append(icon(id),el('div',r.name),el('small',s!=null?s+' 分':r.sub));
-  b.onclick=()=>{if(sel!==id){$('label').value='';$('level').value=''}select(id)};$('choices').append(b)
+  b.onclick=()=>{if(sel!==id){$('label').value='';$('level').value='';$('amount').value=''}select(id)};$('choices').append(b)
  }
  select(sel)
 }
 function priority(){return Math.max(0,Math.min(99,Math.floor(+$('priority').value)||0))}
 $('priority').oninput=()=>{if(priority())$('pin').checked=true};
 function edit(m){
+ $('amount').value=m?.amount||'';
+ $('ocrReadout').hidden=!m?.ocr;
+ $('ocrReadout').textContent=m?.ocr?['截图文字',m.ocr,m.badge==='异色'?'异色':m.badge?'Lv.'+m.badge:'',m.amount?'×'+m.amount:''].filter(Boolean).join('　'):'';
  $('priority').value=m?.priority||'';
  editing=m;sel=m?.id;$('search').value='';$('label').value=m?.label||'';$('pin').checked=!!m?.pin;$('level').value=m?.level||'';
  $('orig').hidden=!m?.thumb;if(m?.thumb)$('orig').src=m.thumb;$('skip').hidden=!m;
@@ -358,11 +366,13 @@ $('add').onclick=()=>{if(demo){if(!confirm('退出示例并开始自己的清单
 $('skip').onclick=()=>{editing.use=false;editing.skip=true;$('edit').close();render();draw()};
 $('confirm').onclick=()=>{
  if(!sel)return alert('请选择一个候选');
+ const amount=$('amount').value.trim();
+ if(amount&&!/^[1-9]\d{0,8}$/.test(amount))return alert('数量请填 1 至 9 位正整数，或留空');
  let m=editing||{source:'图鉴',options:[]};
- for(let t of all())if(t.use&&t.id===sel)Object.assign(t,{label:$('label').value,level:$('level').value,pin:$('pin').checked,priority:priority()});
+ for(let t of all())if(t.use&&t.id===sel)Object.assign(t,{label:$('label').value,level:$('level').value,amount,pin:$('pin').checked,priority:priority()});
  if(m.cut&&m.id===sel)saveGroup(m);
  if(m.cut&&m.id!==sel){delete m.category;delete m.cut;delete m.kind;delete m.ordinal}
- Object.assign(m,{id:sel,label:$('label').value,level:$('level').value,pin:$('pin').checked,priority:priority(),use:true,skip:false,manual:true});
+ Object.assign(m,{id:sel,label:$('label').value,level:$('level').value,amount,pin:$('pin').checked,priority:priority(),use:true,skip:false,manual:true});
  if(!editing)extras.push(m);$('edit').close();render();draw()
 };
 const offline=location.hostname==='127.0.0.1'&&document.getElementById('exit')!==null;
@@ -451,7 +461,7 @@ $('save').onclick=()=>busy('保存清单',async()=>{
 function importPlan(d,isDemo=false){
  if(!Array.isArray(d.items)||!d.items.length||d.items.length>3500||d.items.some(i=>!i||(!isClip(i)&&!db.has(i.id))))throw Error('清单中存在未知装备，请检查文件');
  if((shots.length||extras.length)&&!confirm('导入清单将替换当前工作区，是否继续？'))return false;clear();demo=isDemo;
- extras=d.items.map(i=>({...(isClip(i)?{category:cleanGroup(i.category),cut:i.cut,kind:i.kind,rowStart:!!i.rowStart,sourceCols:Number(i.sourceCols)||0,ordinal:Number(i.ordinal)||1,thumb:i.cut,id:'fragment-'+(++fragmentSeq)}:{id:i.id}),label:String(i.label||''),level:String(i.level||''),pin:!!i.pin,priority:Number(i.priority)||0,use:true,manual:true,skip:false,options:[],source:'清单'}));
+ extras=d.items.map(i=>({...(isClip(i)?{category:cleanGroup(i.category),cut:i.cut,kind:i.kind,rowStart:!!i.rowStart,sourceCols:Number(i.sourceCols)||0,ordinal:Number(i.ordinal)||1,thumb:i.cut,id:'fragment-'+(++fragmentSeq)}:{id:i.id}),label:String(i.label||''),level:String(i.level||''),amount:/^[1-9]\d{0,8}$/.test(String(i.amount))?String(i.amount):'',pin:!!i.pin,priority:Number(i.priority)||0,use:true,manual:true,skip:false,options:[],source:'清单'}));
  for(let k of ['title','mark','style','format'])if(d[k])$(k).value=String(d[k]).slice(0,48);if(!$('style').value)$('style').value='cover';if(!$('format').value)$('format').value='png';$('columns').value=[6,8,10,12,14,16].includes(+d.cols)?d.cols:10;styleUI();render();return true
 }
 $('restore').onchange=e=>busy('读取清单',async()=>{

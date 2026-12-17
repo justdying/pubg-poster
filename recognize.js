@@ -1,3 +1,4 @@
+importScripts('grid-ocr.js?v=ocr1');
 // All pixel data stays in a dedicated local browser worker.
 function locate(p,w,h){
  const n=w*h,g=new Uint8Array(n),min=Math.max(26,Math.min(w,h)*.049);
@@ -87,17 +88,30 @@ function match(p,w,h,boxes,scale,ids,vec,progress){
  })
 }
 let index;
-if(typeof self!=='undefined')self.onmessage=async({data:{pixels,w,h,boxes,scale,ids}})=>{
+if(typeof self!=='undefined')self.onmessage=async({data:{pixels,w,h,boxes,scale,ids,manual,records}})=>{
  try{
   if(!boxes.length)boxes=locate(pixels,w,h);
   if(!boxes.length)return postMessage({results:[]});
+  let notice='';
+  if(!manual&&records){
+   try{
+    const results=await gridReader(pixels,w,h,boxes,ids,records,step=>postMessage({step}));
+    if(results){
+     const n=results.filter(r=>r.ocr).length,lv=results.filter(r=>r.level).length,colors=results.filter(r=>r.badge==='异色').length,qty=results.filter(r=>r.amount).length;
+     return postMessage({results,notice:'已读取 '+n+' 个名称、'+lv+' 个等级、'+colors+' 个异色标记和 '+qty+' 个数量。点击卡片可核对原文。'})
+    }
+   }catch(e){
+    console.warn('OCR unavailable',e);
+    notice='文字识别组件未能加载或运行，已改用图标匹配。请检查候选，等级需手动填写。';
+   }
+  }
   if(!index){
    let res=await fetch('features.bin');
    let buf=await res.arrayBuffer();if(!res.ok||buf.byteLength!==ids.length*432)throw Error('图鉴索引加载失败，请刷新重试');
    index=new Int8Array(buf)
   }
-  let results=match(pixels,w,h,boxes,scale,ids,index,(j,n)=>postMessage({step:(j+1)+' / '+n}));
-  postMessage({results})
+  let results=match(pixels,w,h,boxes,scale,ids,index,(j,n)=>postMessage({step:'正在本机匹配装备　'+(j+1)+' / '+n}));
+  postMessage({results,notice})
  }catch(e){postMessage({error:e.message})}
 };
 

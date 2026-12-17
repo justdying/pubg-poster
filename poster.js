@@ -13,16 +13,17 @@ async function recognize(s,boxes){
  const c=el('canvas'),w=c.width=Math.round(image.width*k),h=c.height=Math.round(image.height*k),ctx=c.getContext('2d');
  ctx.drawImage(image,0,0,w,h);
  const pixels=ctx.getImageData(0,0,w,h).data;
- const ids=[...db.values()].map(r=>!s.config.cat||s.config.cat===r.cat?r.id:null);
+ const records=[...db.values()].filter(r=>Number.isInteger(r.idx)).sort((a,b)=>a.idx-b.idx);
+ const ids=records.map(r=>!s.config.cat||s.config.cat===r.cat?r.id:null);
  // Keep dimensions of tiny manually selected tiles.
  const res=await new Promise((resolve,reject)=>{
-  worker??=new Worker('recognize.js');
+  worker??=new Worker('recognize.js?v=ocr1');
   worker.onerror=()=>{worker.terminate();worker=null;reject(Error('识别模块未加载，请刷新页面重试'))};
   worker.onmessage=({data})=>{
-   if(data.step)$('busy').textContent='正在本机匹配装备　'+data.step;
-   else if(data.error)reject(Error(data.error));else resolve(data.results)
+   if(data.step)$('busy').textContent=data.step;
+   else if(data.error)reject(Error(data.error));else {s.notice=data.notice||'';resolve(data.results)}
   };
-  worker.postMessage({pixels,w,h,ids,boxes:boxes.map(b=>b.map(a=>a*k)),scale:+s.config.scale},[pixels.buffer])
+  worker.postMessage({pixels,w,h,ids,manual:!!boxes.length,records:records.map(({name,cat,sub,en,series})=>({name,cat,sub,en,series})),boxes:boxes.map(b=>b.map(a=>a*k)),scale:+s.config.scale},[pixels.buffer])
  });
  c.width=144;c.height=144;
  for(let r of res){
@@ -104,6 +105,7 @@ function drawing(w,h){
 function order(a,b){return Number(!!b.pin)-Number(!!a.pin)||(a.priority||999)-(b.priority||999)}
 function compose(opts){
  const items=opts.items.map(o=>({...(o.cut?clipInfo(o):db.get(o.id)),...o})).sort(order);
+ for(const r of items)if(r.amount)r.label=(r.label||r.name)+' ×'+r.amount;
  if(items.length>3500)throw Error('单次最多导出 3500 件装备');
  if(['classic','section'].includes(opts.style)&&items.some(i=>i.cut))return clipsLong(opts,items);
  if(special(opts.style))return themed(opts,items);
@@ -372,29 +374,7 @@ async function clipsLong(o,items){
  return blob(o.format)
 }
 
-function shapeVector(px,stride,[x,y,w,h]){
- let l=w,t=h,r=-1,b=-1;
- for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-  const k=((j+y)*stride+x+i)*4;
-  if(Math.max(px[k],px[k+1],px[k+2])*px[k+3]<48*255)continue;
-  if(i<l)l=i;if(i>r)r=i;if(j<t)t=j;if(j>b)b=j
- }
- const v=new Float32Array(192),out=new Int8Array(192);
- if(r-l<3||b-t<3)return out;
- const span=Math.max(b-t,r-l)+1,dx=(span-r-l)/2,dy=(span-b-t)/2;
- for(let j=t;j<=b;j++)for(let i=l;i<=r;i++){
-  const k=((j+y)*stride+x+i)*4,a=px[k+3]/255;
-  const R=px[k]*a,G=px[k+1]*a,B=px[k+2]*a;
-  const u=Math.max(R,G,B);
-  if(u<22)continue;
-  const p=Math.floor((j+dy)*8/span)*8+Math.floor((i+dx)*8/span);
-  v[p]+=.45*u+.55*Math.min(190,3*u);
-  v[p+64]+=(R-B)*.65;v[p+128]+=(G-(R+B)*.5)*.7
- }
- const z=260/(Math.hypot(...v)||1);
- for(let i=0;i<v.length;i++)out[i]=Math.max(-127,Math.min(127,Math.round(z*v[i])));
- return out
-}
+
 
 function shapeClass(v,data,refs){
  let top=-1,best=0,second=0;
@@ -476,7 +456,7 @@ function filterGroups(list){
  const pool=list.filter(m=>{
   if(![true,!m.skip&&!m.use,m.use,m.skip,current?.items.includes(m)][state])return false;
   const r=itemGroup(m);
-  if(q&&!search({...r,name:[m.label,m.cut?m.kind+' '+m.ordinal:r.name,m.cut?m.ordinal:''].join(' ')},q))return false;
+  if(q&&!search({...r,name:[m.label,m.ocr,m.cut?m.kind+' '+m.ordinal:r.name,m.cut?m.ordinal:''].join(' ')},q))return false;
   counts.set(r.cat,(counts.get(r.cat)||0)+1);
   if(r.cat===activeGroup&&r.sub&&r.sub!==r.cat)subs.set(r.sub,(subs.get(r.sub)||0)+1);
   return true
