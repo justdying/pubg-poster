@@ -107,6 +107,17 @@ button:disabled,button:disabled:hover{opacity:.55;cursor:not-allowed}
 #tiles .clip .ok{color:#94d3ff}
 #tiles .card:not(.auto):not(.skip){border-color:#ba883e}
 @media(max-width:580px){#tiles{grid-template-columns:minmax(0,1fr)}#tiles .pair img{height:145px}}
+.lean{display:flex;align-items:center;gap:8px;padding:10px 0;color:#f5d18b;cursor:pointer;font-size:15px}
+.lean input{width:19px;height:19px;accent-color:#ffbf43}
+.loadBox{background:#1b2029;border:1px solid #3b4755;border-radius:15px;padding:19px;max-width:min(92vw,600px);max-height:88vh;overflow:auto;text-align:center}
+#busy{font-weight:700;overflow-wrap:anywhere}
+#earlyPanel p{font-size:14px;color:#ffcf70}
+#earlyItems{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;max-height:42vh;overflow:auto}
+#earlyItems>div{background:#10151c;border-radius:7px;padding:4px}
+#earlyItems canvas{display:block;width:100%;max-width:92px;height:auto;margin:auto}
+#earlyItems small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:#edf1f6}
+#takeEarly{display:block;margin:14px auto 10px;border-color:#e7b150;color:#ffd57b}
+#earlyPanel>small{display:block;color:#c4ccdc;font-size:13px}
 </style>
 <header><div class="row"><span class="logo">PUBG</span><h1>装备画报</h1><small id="loaded">正在加载图鉴…</small></div>
 <div class="row"><button id="sample">试用模拟截图</button><button id="reset" class="quiet">清空工作区</button></div></header>
@@ -118,9 +129,10 @@ button:disabled,button:disabled:hover{opacity:.55;cursor:not-allowed}
 <button id="trycover"><div class="art"><img alt="" src="art/h12012019.webp"><img alt="" src="art/h12021016.webp"></div><div class="row between"><strong>试用海报模板</strong><span>示例装备</span></div></button>
 </div>
 <p class="sub privacy">截图与成图仅在当前浏览器处理，不会上传。刷新前请保存清单。</p>
+<label class="lean"><input id="lean" type="checkbox">省流识别 · 仅匹配图标，手动核对</label>
 <nav id="tabs" class="gap"></nav>
 <div id="workspace" hidden><div class="row"><details id="source" class="grow"><summary>查看识别位置</summary><div id="screen"><canvas id="canvas"></canvas></div></details><button id="remove" class="end quiet">移除此图</button></div></div>
-<p class="sub gap">自动识别混排海报、库存截图和黑底长图。首次按需加载识别资源，图片仅在本机处理。</p>
+<p class="sub gap">自动识别混排海报、库存截图和黑底长图。首次按需加载识别资源，下载成功后会尝试在本机缓存。网络慢时可在添加截图前勾选省流识别，跳过文字和等级。</p>
 <div id="tip" role="status"></div></section>
 <section><div class="row"><h2>核对装备</h2><button class="end" id="add">从图鉴添加</button></div>
 <p class="sub gap">点击卡片可替换候选、修改简称或标注等级。分数表示相似度。原图项沿用截图，待核对项默认不导出。</p>
@@ -152,8 +164,12 @@ button:disabled,button:disabled:hover{opacity:.55;cursor:not-allowed}
 <div class="row"><label class="grow"><small>展示简称</small><input id="label" class="full" maxlength="35" placeholder="默认使用图鉴名称"></label><label><small>等级 · 可修改</small><input id="level" size="8" maxlength="8" placeholder="5 或 满级"></label><label><small>数量</small><input id="amount" inputmode="numeric" size="6" maxlength="9" placeholder="选填"></label><button id="maxlevel" style="align-self:end;background:#ffbe22;color:#101419;font-weight:bold">满级</button></div>
 <div class="row gap"><label><input type="checkbox" id="pin">置顶展示</label><label>海报顺序 <input id="priority" type="number" min="1" max="99" style="width:80px" placeholder="1–99" title="数字越小越靠前，留空自动排列"></label><button id="skip" class="end">忽略此项</button><button id="confirm" class="primary">确认选用</button></div></dialog>
 <dialog id="preview"><div class="preview-head"><div class="row"><h2>海报预览</h2><button id="savePreview" class="primary">下载成图</button><button onclick="$('preview').close()">关闭</button></div><div id="switchHere"></div><small id="previewMeta" role="status"></small></div><img id="poster" alt="装备海报预览"></dialog>
-<div id="mask" hidden><span id="busy"></span></div>
-<script src="grid-ocr.js?v=smart1"></script><script src="poster.js?v=jpeg1"></script><script src="themes.js?v=wide1"></script>
+<div id="mask" hidden><div class="loadBox"><div role="status" id="busy"></div>
+<div id="earlyPanel" hidden><p id="earlyText"></p><div id="earlyItems"></div>
+<button type="button" id="takeEarly">停止等待，先核对原图</button>
+<small>仅预览前 24 处。停止后保留全部候选，未核对项不会自动导出。</small>
+</div></div></div>
+<script src="grid-ocr.js?v=fast1"></script><script src="poster.js?v=fast1"></script><script src="themes.js?v=wide1"></script>
 <script>
 const $=id=>document.getElementById(id),el=(tag,t,c)=>{let n=document.createElement(tag);if(t!=null)n.textContent=t;if(c)n.className=c;return n};
 let db=new Map(),shots=[],extras=[],current=null,page=0,sel=null,editing=null,demo=false,working=false;
@@ -261,7 +277,7 @@ async function analyze(s){
  });
  const wait=s.items.filter(m=>!m.use).length,raw=s.items.filter(m=>m.cut&&m.use).length;
  s.msg=list.length?'定位到 '+list.length+' 处，图鉴选用 '+(list.length-wait-raw)+' 处，保留原图 '+raw+' 处，待核对 '+wait+' 处。':'未找到可靠的装备区域。请上传更清晰的库存截图，或从图鉴添加装备。';
- if(s.notice&&/未能|不可用|最多/.test(s.notice))s.msg+=' '+s.notice;
+ if(s.notice&&/未能|不可用|最多|省流|已停止/.test(s.notice))s.msg+=' '+s.notice;
  if(list.length&&list.some(m=>m.feature)&&!pickedTemplate){
   chooser.value='wide';styleUI()
  }

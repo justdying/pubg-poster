@@ -144,31 +144,55 @@ async function decodeText({session,chars},patch){
 }
 let cached;
 async function readAsset(name,step){
- // Retry once after network stalls, without penalising slow steady downloads.
+ // Store only validated, versioned public binaries. Never persist inventory input.
+ const hashes={
+  'categories.bin':'b410cc151e0b8bb4509d0194e7a1f3765b535f0da92c0126a42a04ce0e5e8c2c',
+  'ocr/rec.onnx':'48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b',
+  'ocr/ort-wasm-simd.wasm':'6783fcd6647ce1b426a527c31412a9c40894552faa609e9c931b3239a3438071',
+  'compact.bin':'2e07aa4b466cf4833f9b49aedd3c9f17dd2e687e20ae2051f4c9b6e0262ed488',
+  'objects.bin':'fc70e96c0196d4360dbf2988873482d8cb14a7c20ba3c1a50e91e11804f7f14e'
+ };
+ const lengths={'categories.bin':2246016,'ocr/rec.onnx':10857958,'ocr/ort-wasm-simd.wasm':10551547,'compact.bin':3369024,'objects.bin':29212};
+ const key=name+'?asset='+hashes[name];
+ async function valid(bytes){
+  if(bytes.length!==lengths[name])return false;
+  if(!globalThis.crypto?.subtle)return true;
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')===hashes[name]
+ }
+ let cache;
+ try{
+  cache=await caches.open('pubg-poster-public-models-1');
+  const hit=await cache.match(key);
+  if(hit){
+   const bytes=new Uint8Array(await hit.arrayBuffer());
+   if(await valid(bytes)){step(bytes.length,false,true);return bytes}
+   await cache.delete(key)
+  }
+ }catch{}
  let delivered=0;
  for(let attempt=0;attempt<2;attempt++){
   const controller=new AbortController();
   let timer;
-  function arm(){clearTimeout(timer);timer=setTimeout(()=>controller.abort(),75000)}
+  function arm(){clearTimeout(timer);timer=setTimeout(()=>controller.abort(),30000)}
   try{
    arm();
    const packed=name.endsWith('.wasm')&&typeof DecompressionStream==='function'&&!attempt;
    const url=packed?'ocr/runtime-gzip.bin':name;
-   const res=await fetch(url,{signal:controller.signal});
-   if(!res.ok)throw Error('OCR 数据暂时不可用');
+   const res=await fetch(url,{signal:controller.signal,cache:attempt?'reload':'default'});
+   if(!res.ok)throw Error('识别资源不可用');
    let stream=res.body;
    if(!stream)stream=new Blob([await res.arrayBuffer()]).stream();
    if(packed)stream=stream.pipeThrough(new DecompressionStream('gzip'));
-   const reader=stream.getReader(),chunks=[];let total=0;
+   const reader=stream.getReader(),bytes=new Uint8Array(lengths[name]);let total=0;
    for(;;){
     const {done,value}=await reader.read();
     if(done)break;
-    arm();chunks.push(value);total+=value.length;
+    arm();bytes.set(value,total);total+=value.length;
     if(total>delivered){step(total-delivered);delivered=total}
    }
-   if(name.endsWith('.wasm')&&total!==10551547||name.endsWith('.onnx')&&total!==10857958)throw Error('文字模型下载不完整');
-   const bytes=new Uint8Array(total);let pos=0;
-   for(const v of chunks){bytes.set(v,pos);pos+=v.length}
+   if(!await valid(bytes))throw Error('识别资源校验失败');
+   if(cache)try{await cache.put(key,new Response(bytes))}catch{}
    return bytes
   }catch(e){
    controller.abort();
@@ -182,13 +206,14 @@ async function loadEngine(progress){
  progress('正在加载本地文字识别组件…');
  if(typeof ort==='undefined')importScripts('ocr/ort.wasm.min.js');
  ort.env.wasm.numThreads=1;ort.env.wasm.simd=true;
- let bytes=0,last=-1;
- function step(n,retry){
+ let bytes=0,last=-1,cachedCount=0;
+ function step(n,retry,hit){
   if(retry){progress('连接中断，正在自动重试…');return}
-  bytes+=n;const mb=Math.floor(bytes/1048576);
-  if(mb>last){last=mb;progress('正在准备文字识别和图标索引　'+mb+' / 23 MB')}
+  if(hit)cachedCount++;
+  bytes+=n;const pct=Math.floor(100*bytes/21409505);
+  if(pct!==last){last=pct;progress((cachedCount===2?'已从本机读取文字模型':'正在准备文字模型')+'　'+pct+'%')}
  }
- const [model,wasm,shapes]=await Promise.all(['ocr/rec.onnx','ocr/ort-wasm-simd.wasm','categories.bin'].map(name=>readAsset(name,step)));
+ const [model,wasm,shapes]=await Promise.all([readAsset('ocr/rec.onnx',step),readAsset('ocr/ort-wasm-simd.wasm',step),shapesOnly||readAsset('categories.bin',()=>{})]);
  progress('正在准备文字识别…');
  const url=URL.createObjectURL(new Blob([wasm],{type:'application/wasm'}));
  ort.env.wasm.wasmPaths={'ort-wasm-simd.wasm':url};
@@ -209,11 +234,93 @@ function labels(r){
  if(r.en==='SCRAP'&&r.sub==='货币')keys.push('齿轮币');
  return keys
 }
+function ribbonPatch(p,w,h,box,offset=.216,size=.174,th=95){
+ const [x,y,b,d]=box;
+ const W=100,H=Math.round(size*160),a=new Uint8Array(W*H);
+ let l=W,r=-1,t=H,f=-1;
+ for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+  const X=x+b*(1-offset+(i-W*.5-j+H*.5)*Math.SQRT1_2/160);
+  const Y=y+d*(offset+(i-W*.5+j-H*.5)*Math.SQRT1_2/160);
+  if(X<x+2||Y<y+2||X>x+b-3||Y>y+d-3)continue;
+  const k=(Math.floor(Y)*w+Math.floor(X))*4;
+  const val=k=>Math.min(p[k],p[k+1],p[k+2]),u=X%1,v=Y%1;
+  const tone=(1-v)*((1-u)*val(k)+u*val(k+4))+v*((1-u)*val(k+w*4)+u*val(k+w*4+4));
+  a[j*W+i]=Math.min(255,Math.max(0,(tone-th)*2.5));
+  if(tone<149)continue;
+  l=Math.min(l,i);r=Math.max(r,i);t=Math.min(t,j);f=Math.max(f,j)
+ }
+ if(f-t<6||r-l<15)return null;
+ const width=r-l+9,height=f-t+9,pixels=new Uint8Array(width*height).fill(255);
+ for(let j=t;j<=f;j++)for(let i=l;i<=r;i++)pixels[(j-t+4)*width+i-l+4]=255-a[j*W+i];
+ return {width,height,pixels}
+}
+function lastDigit(patch,portion=.63){
+ const {width:w,height:h,pixels:a}=patch;
+ const start=Math.floor(w*portion),width=w-start+5;
+ const pixels=new Uint8Array(h*width).fill(255);
+ for(let j=0;j<h;j++)pixels.set(a.subarray(j*w+start,(j+1)*w),j*width+5);
+ return {width,height:h,pixels}
+}
+function cornerNumber(p,w,[x,y,b,d],low=110){
+ const l=Math.round(b*.22),r=b-1,t=Math.round(d*.79);
+ const W=r-l,H=d-1-t,buf=new Uint8Array(W*H);
+ let last=W-1,first=W,bottom=0,top=H,space=0;
+ for(let u=W-1;u>=0;u--){
+  let ink=0;
+  for(let j=0;j<H;j++){
+   const k=((y+j+t)*w+x+l+u)*4,z=Math.min(p[k],p[k+1],p[k+2]);
+   buf[j*W+u]=Math.min(255,Math.max(0,(z-low)*2.4));
+   if(z>165){ink++;bottom=Math.max(bottom,j);top=Math.min(top,j)}
+  }
+  if(ink){if(first===W)last=u;first=u;space=0}
+  else if(++space>Math.ceil(b*.053))break
+ }
+ if(first===W||bottom-top<5||last-first<3)return;
+ const width=last-first+9,height=bottom-top+9,pixels=new Uint8Array(width*height).fill(255);
+ for(let j=top;j<=bottom;j++)for(let i=first;i<=last;i++)pixels[(j-top+4)*width+i-first+4]=255-buf[j*W+i];
+ return {width,height,pixels}
+}
+function canLevel(r){return r?.series==='成长型'||r?.sub==='竞争者'}
+async function readBadge(engine,p,w,h,box,corner){
+ const initial=corner&&await decodeText(engine,corner);
+ const old=badgeValue(initial);
+ if(old==='异色'||box[2]<70&&old)return initial;
+ // A narrow corner crop often cuts the bottom of serif digits. Rectify a wider band.
+ const wide=ribbonPatch(p,w,h,box,.222,.20,70);
+ if(!wide)return initial;
+ const refined=await decodeText(engine,wide),value=badgeValue(refined);
+ if(old&&value&&old!==value)return null;
+ if(value&&refined.confidence>=.88)return refined;
+ if(old)return initial;
+ if(/^[li1|][. ]?v[. ]?[a-z\]!1-9]$/i.test(refined.text.replace(/\s/g,''))){
+  const a=await decodeText(engine,lastDigit(wide,.65));
+  const b=await decodeText(engine,lastDigit(wide,.67));
+  const digit=t=>t.text.trim().match(/^[.]?([1-9])$/)?.[1];
+  const z=digit(a);
+  if(z&&digit(b)===z&&Math.min(a.confidence,b.confidence)>.9)
+   return {text:'Lv.'+z,confidence:Math.min(a.confidence,b.confidence)}
+ }
+ return initial
+}
+async function readQuantity(engine,p,w,box){
+ const qty=countPatch(p,w,box);
+ if(qty){
+  const value=await decodeText(engine,qty),num=value.text.replace(/[\s,，]/g,'').match(/^[x×X]?([1-9]\d{0,8})$/);
+  if(num&&value.confidence>=.83)return num[1]
+ }
+ if(box[2]<70)return '';
+ const a=cornerNumber(p,w,box,70),b=cornerNumber(p,w,box,135);
+ if(!a||!b)return '';
+ const first=await decodeText(engine,a);
+ if(!/^[1-9]\d{0,8}$/.test(first.text)||first.confidence<.92)return '';
+ const second=await decodeText(engine,b);
+ return first.text===second.text&&second.confidence>.9?first.text:''
+}
 function badgeValue(read){
  if(!read||read.confidence<.75)return '';
  const s=read.text.normalize('NFKC').replace(/\s/g,'');
  if(s==='异色')return s;
- const m=s.match(/^[lit1|]v[.,:·]?(10|[1-9])$/i);
+ const m=s.match(/^[lit1|][.]?v[.,:·]?(10|[1-9])$/i);
  return m?m[1]:''
 }
 function combine(rows,ids,shape,v,caption,ribbon,box){
@@ -231,7 +338,7 @@ function combine(rows,ids,shape,v,caption,ribbon,box){
    if(x===q)text=1;
    else if(q.length>=3&&x.startsWith(q))text=Math.max(text,.88)
   }
-  const agree=mark==='异色'?r.series==='异色':mark?r.series==='成长型':true;
+  const agree=mark==='异色'?r.series==='异色':mark?canLevel(r):true;
   let rank=visual+(text?text*.67:0)+(mark?(agree?.1:-.1):0);
   ranked.push({i,rank,text,visual,agree})
  }
@@ -679,22 +786,67 @@ function compactMatch(p,w,box,layout,data,ids,records){
  rank.sort((a,b)=>b.score-a.score);
  return rank.slice(0,6)
 }
-async function readGrid(p,w,h,classic,ids,records,progress){
+let shapesOnly;
+function candidateList(p,w,boxes,panels,cards,ids,records,shape){
+ const raw=panels.map(({box,kind,sourceBox,title})=>({box,fragment:kind,feature:sourceBox||title||kind==='载具'?kind:'',auto:false,reason:'核对原图',options:[]}));
+ return raw.concat(boxes.map((box,j)=>{
+  const base={box,auto:false,reason:'仅图标 · 待核对',options:[]};
+  if(!shape||!cards[j])return {...base,fragment:'装备'};
+  const v=maskedIcon(p,w,box,cards[j]),top=[];
+  for(let i=0;i<ids.length;i++){
+   if(!ids[i])continue;
+   let dot=0;
+   for(let k=0;k<192;k++)dot+=shape[i*192+k]*v[k];
+   if(dot<.52*67600||(top.length===6&&dot<=top[5].dot))continue;
+   top.push({dot,id:ids[i],score:Math.min(100,Math.round(100*dot/67600))});
+   top.sort((a,b)=>b.dot-a.dot);
+   if(top.length>6)top.pop()
+  }
+  if(!top.length)return {...base,fragment:'装备'};
+  return {...base,options:top.map(({id,score})=>({id,score}))}
+ }))
+}
+async function readGrid(p,w,h,classic,ids,records,progress,lean=false,early=null){
  progress('正在定位不同大小的装备…');
  const found=await detectObjects(p,w,h,classic);
+ if(!found&&lean)return classic.map(box=>({box,options:[],auto:false,quick:true,reason:'核对原图',fragment:'装备'}));
  if(!found)return;
  const {cards:boxes,panels}=found;
  const cards=boxes.map(box=>cardLayout(p,w,h,box));
+ let quick;
+ if(lean||!cached){
+  const raw=candidateList(p,w,boxes,panels,cards,ids,records,null);
+  if(early)early(raw,'已定位 '+raw.length+' 处，正在匹配图标');
+  if(boxes.length){
+   let n=0,last=-1;
+   try{
+    if(!shapesOnly)shapesOnly=cached?.shape||new Int8Array((await readAsset('categories.bin',(v,retry)=>{
+     n+=v;const rate=Math.floor(100*n/2246016);
+     if(retry)progress('正在重试加载图标索引…');
+     else if(rate!==last){last=rate;progress('正在准备图标索引　'+rate+'%')}
+    })).buffer);
+    quick=candidateList(p,w,boxes,panels,cards,ids,records,shapesOnly)
+   }catch{quick=raw}
+  }else quick=raw;
+  if(lean)return quick.map(r=>({...r,quick:true}));
+  if(early)early(quick,'已定位 '+quick.length+' 处 · 候选待核对，正在补充文字和等级')
+ }
  const patches=boxes.map((box,i)=>cards[i]&&textPatch(p,w,h,box));
  let engine;
  try{engine=await loadEngine(progress)}
  catch(e){
-  if(!panels.length&&classic.length===boxes.length)throw e;
-  const raw=panels.filter(r=>!r.isolate).map(({box,kind})=>({box,fragment:kind,auto:true,options:[]}));
-  return raw.concat(boxes.map(box=>({box,fragment:'装备',auto:true,options:[]}))).map(m=>({...m,noOCR:true}))
+  if(quick?.length)return quick.map(r=>({...r,noOCR:true,quick:true}));
+  throw e
  }
  if(engine.shape.length!==records.length*192)throw Error('图标索引与图鉴不匹配');
- const compact=boxes.some(b=>b[2]<91)?await readAsset('compact.bin',()=>{}).catch(()=>null):null;
+ let compact=null;
+ if(boxes.length){
+  let loaded=0,last=-1;
+  compact=await readAsset('compact.bin',n=>{
+   loaded+=n;const pct=Math.floor(loaded*100/3369024);
+   if(pct!==last){last=pct;progress('正在准备精细图标比对　'+pct+'%')}
+  }).catch(()=>null)
+ }
  const rows=records.map(r=>({...r,keys:labels(r)})),out=[];
  for(const panel of panels){
   progress('正在核对展示大图　'+(out.length+1)+' / '+panels.length);
@@ -702,38 +854,69 @@ async function readGrid(p,w,h,classic,ids,records,progress){
   if(hit){if(panel.sourceBox||panel.title||panel.kind==='载具')hit.feature=panel.kind;out.push(hit)}
  }
  for(let i=0;i<boxes.length;i++){
-  const box=boxes[i],layout=cards[i]||(compact&&boxes[i][2]<91?{gold:true,badge:true}:null),patch=patches[i];
+  const box=boxes[i],layout=cards[i]||(compact?{gold:true,badge:true}:null),patch=patches[i];
   progress('核对图标、名称和等级　'+(i+1)+' / '+boxes.length);
   if(!layout){out.push({box,fragment:'装备',options:[],auto:true});continue}
   const v=maskedIcon(p,w,box,layout);
   const caption=patch&&await decodeText(engine,patch);
   const corner=layout.badge&&textPatch(p,w,h,box,true);
-  const badge=corner&&await decodeText(engine,corner);
+  const badge=layout.badge?await readBadge(engine,p,w,h,box,corner):null;
   const item=combine(rows,ids,engine.shape,v,caption,badge,box);
   if(layout.badge&&!item.badge){item.auto=false;item.reason='核对角标'}
-  if(compact&&box[2]<91){
+  if(compact&&!item.auto){
    const hits=compactMatch(p,w,box,layout,compact,ids,records);
    if(hits.length){
-    const first=hits[0],best=records[ids.indexOf(first.id)],gap=first.score-(hits.find(z=>records[ids.indexOf(z.id)].name!==best.name)?.score||0);
-    if(!item.auto){
-     item.options=hits.map(o=>({...o,score:Math.min(100,Math.max(0,Math.round(o.score)))}));
-     const conflict=item.badge==='异色'?best.series!=='异色':item.badge&&best.series!=='成长型';
-     item.auto=!conflict&&((first.score>=87&&gap>=3.5)||(first.score>=82&&gap>=12));
-     if(best.series!=='成长型')item.level='';
-     if(item.badge&&best.series==='成长型'&&!conflict)item.level=item.badge;
-     if(!item.auto)item.guess=first.score>74?{cat:best.cat,sub:best.sub,guess:true}:null
-    }
+    const q=key(caption?.text).replace(/^(成长型|异色)/,'');
+    const hasText=caption?.confidence>=.78&&q.length>=2;
+    const first=hits[0],best=rows[ids.indexOf(first.id)];
+    const other=hits.find(z=>rows[ids.indexOf(z.id)].name!==best.name);
+    const gap=first.score-(other?.score||0);
+    const agrees=hasText&&best.keys.some(n=>n===q||q.length>=3&&n.startsWith(q));
+    const conflict=item.badge==='异色'?best.series!=='异色':item.badge&&!canLevel(best);
+    const obviousTextConflict=hasText&&q.length>=3&&!agrees&&caption.confidence>.94&&rows.some(r=>r.keys.some(k=>k===q));
+    // Do not let a similarly named banner or paint replace the visible gun or full car.
+    const evidence=agrees&&(
+      (item.badge&&canLevel(best)&&first.score>=56&&gap>=1.5)||
+      (first.score>=82&&gap>=1&&q.length>=4)||
+      (best.cat==='货币与道具'&&best.keys.includes(q)&&first.score>=75)
+    );
+    const visual=(first.score>=87&&gap>=3.5)||(first.score>=82&&gap>=12);
+    const noCaption=!hasText&&box[2]>=91&&!canLevel(best);
+    const silhouette=item.options[0];
+    const shapeAgreement=noCaption&&!layout.gold&&silhouette?.score>=55&&
+     rows[ids.indexOf(silhouette.id)].name===best.name&&best.cat==='服饰'&&first.score>=76&&gap>=12;
+    item.auto=!conflict&&!obviousTextConflict&&(!!evidence||shapeAgreement||visual&&(!noCaption||first.score>=87&&gap>=6));
+    item.options=hits.map(o=>({...o,score:Math.min(100,Math.max(0,Math.round(o.score)))}));
+    if(!canLevel(best))item.level='';
+    if(item.badge&&canLevel(best)&&!conflict)item.level=item.badge;
+    if(!item.auto)item.guess=first.score>74?{cat:best.cat,sub:best.sub,guess:true}:null
    }
   }
   const r=records[ids.indexOf(item.options[0]?.id)];
   if(r?.cat==='货币与道具'){
-   const qty=countPatch(p,w,box);
-   if(qty){
-    const value=await decodeText(engine,qty),num=value.text.replace(/[\s,，]/g,'').match(/^[x×X]?([1-9]\d{0,8})$/);
-    if(num&&value.confidence>=.83)item.amount=num[1]
+   const value=await readQuantity(engine,p,w,box);
+   if(value){
+    item.amount=value;
+    const base=r.name.replace(/\s*[x×]\s*\d+$/i,'').replace(/^\d+\s+/,'');
+    let q=key(caption?.text);
+    if(!item.auto&&patch&&caption?.confidence>.8&&r.name===base&&!labels(r).includes(q)){
+     // Re-read the caption at higher contrast. Both the icon and an exact
+     // second reading must point to the same currency.
+     const pixels=Uint8Array.from(patch.pixels,v=>Math.max(0,Math.min(255,(v-70)*2+135)));
+     const second=await decodeText(engine,{...patch,pixels});
+     if(second.confidence>=.96&&labels(r).includes(key(second.text))){
+      q=key(second.text);item.ocr=second.text;caption.confidence=second.confidence
+     }
+    }
+    const exact=rows.find((z,i)=>ids[i]&&z.cat==='货币与道具'&&z.name===base&&z.keys.includes(q));
+    if(exact&&caption?.confidence>.9){
+     const id=ids[rows.indexOf(exact)];
+     if(id&&id!==item.options[0].id)item.options=[{id,score:item.options[0].score},...item.options.filter(z=>z.id!==id)].slice(0,6);
+     item.auto=true
+    }
    }
   }
-  if(!item.auto&&(panels.length||box[2]<80||!patch)){
+  if(!item.auto&&(panels.length||box[2]<80||(!patch&&(!item.options.length||item.options[0].score<70)))){
    const best=item.options[0],visual=(best?.score||0);
    item.fragment=item.guess?.cat||(visual>=74&&r?r.cat:'装备');
    item.guess??=visual>=74&&r?{cat:r.cat,sub:r.sub,guess:true}:null;

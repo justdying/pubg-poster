@@ -7,6 +7,25 @@ function icon(id){
  b.setAttribute('role','img');b.setAttribute('aria-label',r.name);
  return b
 }
+function resetQuick(){
+ $('earlyPanel').hidden=true;$('earlyItems').replaceChildren();$('takeEarly').onclick=null
+}
+function showQuick(image,k,payload,take){
+ $('earlyPanel').hidden=false;
+ $('earlyText').textContent=payload.text;
+ const next=document.createDocumentFragment();
+ for(const r of payload.rows.slice(0,24)){
+  const [x,y,w,h]=r.box.map(v=>v/k);
+  const c=el('canvas');c.width=116;c.height=90;
+  const z=Math.min(116/w,90/h);
+  c.getContext('2d').drawImage(image,x,y,w,h,(116-w*z)/2,(90-h*z)/2,w*z,h*z);
+  const entry=el('div'),name=db.get(r.options[0]?.id)?.name;
+  entry.append(c,el('small',name||'原图'));next.append(entry)
+ }
+ $('earlyItems').replaceChildren(next);
+ $('takeEarly').textContent=payload.rows.some(r=>r.options.length)?'停止等待，先核对候选':'停止等待，先核对原图';
+ $('takeEarly').onclick=take
+}
 let worker;
 async function recognize(s,boxes){
  const image=s.img,k=Math.min(1,1920/Math.max(image.width,image.height));
@@ -17,13 +36,21 @@ async function recognize(s,boxes){
  const ids=records.map(r=>!s.config.cat||s.config.cat===r.cat?r.id:null);
  // Keep dimensions of tiny manually selected tiles.
  const res=await new Promise((resolve,reject)=>{
-  worker??=new Worker('recognize.js?v=smart1');
-  worker.onerror=()=>{worker.terminate();worker=null;reject(Error('识别模块未加载，请刷新页面重试'))};
+  worker??=new Worker('recognize.js?v=fast1');
+  worker.onerror=()=>{resetQuick();worker.terminate();worker=null;reject(Error('识别模块未加载，请刷新页面重试'))};
   worker.onmessage=({data})=>{
+   if(data.early){
+    showQuick(image,k,data.early,()=>{
+     worker.terminate();worker=null;resetQuick();
+     s.notice='已停止等待，未核对文字或等级，请手动选用。';
+     resolve(data.early.rows)
+    });return
+   }
+   if(!data.step)resetQuick();
    if(data.step)$('busy').textContent=data.step;
    else if(data.error)reject(Error(data.error));else {s.notice=data.notice||'';resolve(data.results)}
   };
-  worker.postMessage({pixels,w,h,ids,manual:!!boxes.length,records:records.map(({name,cat,sub,en,series})=>({name,cat,sub,en,series})),boxes:boxes.map(b=>b.map(a=>a*k)),scale:+s.config.scale},[pixels.buffer])
+  worker.postMessage({pixels,w,h,ids,lean:$('lean').checked,showPreview:true,manual:!!boxes.length,records:records.map(({name,cat,sub,en,series})=>({name,cat,sub,en,series})),boxes:boxes.map(b=>b.map(a=>a*k)),scale:+s.config.scale},[pixels.buffer])
  });
  c.width=224;c.height=224;
  for(let r of res){

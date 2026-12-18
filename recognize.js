@@ -1,4 +1,4 @@
-importScripts('grid-ocr.js?v=smart1');
+importScripts('grid-ocr.js?v=fast1');
 // All pixel data stays in a dedicated local browser worker.
 function locate(p,w,h){
  const n=w*h,g=new Uint8Array(n),min=Math.max(26,Math.min(w,h)*.049);
@@ -88,15 +88,16 @@ function match(p,w,h,boxes,scale,ids,vec,progress){
  })
 }
 let index;
-if(typeof self!=='undefined')self.onmessage=async({data:{pixels,w,h,boxes,scale,ids,manual,records}})=>{
+if(typeof self!=='undefined')self.onmessage=async({data:{pixels,w,h,boxes,scale,ids,manual,records,lean,showPreview}})=>{
  try{
   if(!boxes.length)boxes=locate(pixels,w,h);
 
   let notice='';
   if(!manual&&records){
    try{
-    const results=await gridReader(pixels,w,h,boxes,ids,records,step=>postMessage({step}));
+    const results=await gridReader(pixels,w,h,boxes,ids,records,step=>postMessage({step}),lean,showPreview?(rows,text)=>postMessage({early:{rows,text}}):null);
     if(results){
+     if(results[0]?.quick)return postMessage({results,notice:(results[0].noOCR?'文字识别暂不可用。':'省流识别。')+'仅提供图标候选和原图，未识别等级，请核对后选用。'});
      const n=results.filter(r=>!r.fragment).length,clips=results.length-n,lv=new Set(results.filter(r=>r.level).map(r=>r.fragment?r.box:r.options[0]?.id)).size,colors=results.filter(r=>r.badge==='异色').length,qty=results.filter(r=>r.amount).length;
      return postMessage({results,notice:(results[0]?.overflow?'单图最多检测 320 个彩色图标。':'')+(results[0]?.noOCR?'文字识别暂不可用。':'')+'图鉴候选 '+n+' 件，保留原图 '+clips+' 件。'+(lv?'读到 '+lv+' 个等级。':'')+(colors?colors+' 个异色标记。':'')+(qty?qty+' 项数量。':'')})
     }
