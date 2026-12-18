@@ -137,7 +137,7 @@ button:disabled,button:disabled:hover{opacity:.55;cursor:not-allowed}
 <label><small><span id="titlehint">海报标题</span></small><input class="full" id="title" maxlength="48" placeholder="装备精选"></label>
 <label><small>署名 / 水印</small><input id="mark" maxlength="35" class="full" placeholder="可选"></label>
 <label><small>海报模板</small><select id="style" class="full"><option value="cover" selected>横版海报 · 主打武器与载具</option><option value="classic">经典黑底 · 紧凑排列</option><option value="section">分类展示 · 分区标题</option></select></label>
-<div class="row"><label class="grow" id="wideControls"><small>横屏分辨率</small><select id="wideRes" class="full" aria-label="横屏分辨率"><option value="7680">8K · 7680 × 4320</option><option value="3840">4K · 3840 × 2160</option></select></label><label class="grow" id="colwrap"><small>长图每行展示</small><select class="full" id="columns"><option>6</option><option selected>8</option><option>10</option><option>12</option><option>14</option><option>16</option></select></label><label class="grow"><small>文件格式</small><select class="full" id="format"><option value="png">PNG</option><option value="jpg">JPG</option></select></label></div>
+<div class="row"><label class="grow" id="wideControls"><small>横屏分辨率</small><select id="wideRes" class="full" aria-label="横屏分辨率"><option value="7680">8K · 7680 × 4320</option><option value="3840">4K · 3840 × 2160</option></select></label><label class="grow" id="colwrap"><small>长图每行展示</small><select class="full" id="columns"><option>6</option><option selected>8</option><option>10</option><option>12</option><option>14</option><option>16</option></select></label><label class="grow"><small>文件格式</small><select class="full" id="format"><option value="jpg" selected>JPEG · 省空间</option><option value="png">PNG · 无损</option></select></label></div>
 <div class="sub gap" id="coverhint">横版最多展示 5 件主打、3 款载具及 48 个库存小图。无载具时小图最多 70 个。点击物品设置置顶及顺序。</div><div class="row gap"><button id="view">预览</button><button id="export" class="primary grow">导出高清长图</button></div>
 <p id="result" class="sub gap">保存到当前设备</p></div>
 <div><h2>装备清单</h2><p class="sub gap">清单会保存编号、简称、等级、数量和选用的原图裁片。刷新页面会清空未保存内容。</p>
@@ -153,7 +153,7 @@ button:disabled,button:disabled:hover{opacity:.55;cursor:not-allowed}
 <div class="row gap"><label><input type="checkbox" id="pin">置顶展示</label><label>海报顺序 <input id="priority" type="number" min="1" max="99" style="width:80px" placeholder="1–99" title="数字越小越靠前，留空自动排列"></label><button id="skip" class="end">忽略此项</button><button id="confirm" class="primary">确认选用</button></div></dialog>
 <dialog id="preview"><div class="preview-head"><div class="row"><h2>海报预览</h2><button id="savePreview" class="primary">下载成图</button><button onclick="$('preview').close()">关闭</button></div><div id="switchHere"></div><small id="previewMeta" role="status"></small></div><img id="poster" alt="装备海报预览"></dialog>
 <div id="mask" hidden><span id="busy"></span></div>
-<script src="grid-ocr.js?v=smart1"></script><script src="poster.js?v=wide1"></script><script src="themes.js?v=wide1"></script>
+<script src="grid-ocr.js?v=smart1"></script><script src="poster.js?v=jpeg1"></script><script src="themes.js?v=wide1"></script>
 <script>
 const $=id=>document.getElementById(id),el=(tag,t,c)=>{let n=document.createElement(tag);if(t!=null)n.textContent=t;if(c)n.className=c;return n};
 let db=new Map(),shots=[],extras=[],current=null,page=0,sel=null,editing=null,demo=false,working=false;
@@ -425,6 +425,10 @@ function plan(){
  return {title:$('title').value,mark:$('mark').value,style:$('style').value,format:$('format').value,cols:+$('columns').value,width:+$('wideRes').value,items}
 }
 let previewURL,downloadURL;
+function fileInfo(blob){
+ const size=blob.size>=1048576?(blob.size/1048576).toFixed(2)+' MB':Math.ceil(blob.size/1024)+' KB';
+ return (blob.type==='image/jpeg'?'JPEG':'PNG')+' · '+size
+}
 function filename(opts){
  return 'PUBG-'+templates.find(t=>t[0]===opts.style)[1]+'-'+Date.now()+'.'+opts.format
 }
@@ -447,8 +451,8 @@ $('view').onclick=()=>busy('正在生成海报',async()=>{
   const localExport=offline&&!hasCuts()&&!special(opts.style);
   const count=opts.items.length,cap=editions[opts.style]?.[4];
   const skip=cap?Math.max(0,count-cap):0;
-  meta.textContent=(localExport?'预览尺寸 ':'')+next.naturalWidth+' × '+next.naturalHeight+' px · '+opts.format.toUpperCase()+(['full','wide'].includes(opts.style)?' · 已展示全部 '+count+' 件':'')+(skip?' · 另有 '+skip+' 件未展示，切换长图可看全部':'');
-  save.textContent=localExport?'导出成图':'下载 '+opts.format.toUpperCase();save.disabled=false;
+  meta.textContent=(localExport?'预览尺寸 ':'')+next.naturalWidth+' × '+next.naturalHeight+' px · '+fileInfo(blob)+(['full','wide'].includes(opts.style)?' · 已展示全部 '+count+' 件':'')+(skip?' · 另有 '+skip+' 件未展示，切换长图可看全部':'');
+  save.textContent=localExport?'导出成图':'下载 '+(opts.format==='jpg'?'JPEG':'PNG');save.disabled=false;
   if(!wasOpen)dlg.showModal();dlg.scrollTop=0
  }catch(e){
   if(url)URL.revokeObjectURL(url);
@@ -459,7 +463,7 @@ $('export').onclick=()=>busy('正在导出',async()=>{
  const opts=plan(),blob=await compose(opts),a=el('a','点击保存成图');
  if(downloadURL)URL.revokeObjectURL(downloadURL);
  a.href=downloadURL=URL.createObjectURL(blob);a.download=filename(opts);
- $('result').replaceChildren('若下载未开始，',a);a.click()
+ $('result').replaceChildren(fileInfo(blob)+' · 若下载未开始，',a);a.click()
 });
 $('save').onclick=()=>busy('保存清单',async()=>{
  let a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(plan(),null,2)],{type:'application/json'}));a.download='PUBG-装备清单.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
@@ -469,7 +473,8 @@ function importPlan(d,isDemo=false){
  if((shots.length||extras.length)&&!confirm('导入清单将替换当前工作区，是否继续？'))return false;clear();demo=isDemo;
  extras=d.items.map(i=>({...(isClip(i)?{category:cleanGroup(i.category),cut:i.cut,kind:i.kind,rowStart:!!i.rowStart,sourceCols:Number(i.sourceCols)||0,ordinal:Number(i.ordinal)||1,thumb:i.cut,id:'fragment-'+(++fragmentSeq)}:{id:i.id}),feature:['武器','载具'].includes(i.feature)?i.feature:'',label:String(i.label||''),level:String(i.level||''),amount:/^[1-9]\d{0,8}$/.test(String(i.amount))?String(i.amount):'',pin:!!i.pin,priority:Number(i.priority)||0,use:true,manual:true,skip:false,options:[],source:'清单'}));
  if([3840,7680].includes(d.width))$('wideRes').value=d.width;
- for(let k of ['title','mark','style','format'])if(d[k])$(k).value=String(d[k]).slice(0,48);if(!$('style').value)$('style').value='cover';if(!$('format').value)$('format').value='png';$('columns').value=[6,8,10,12,14,16].includes(+d.cols)?d.cols:10;styleUI();render();return true
+ if(!isDemo)$('format').value=d.format==='png'?'png':'jpg';
+ for(let k of ['title','mark','style'])if(d[k])$(k).value=String(d[k]).slice(0,48);if(!$('style').value)$('style').value='cover';$('columns').value=[6,8,10,12,14,16].includes(+d.cols)?d.cols:10;styleUI();render();return true
 }
 $('restore').onchange=e=>busy('读取清单',async()=>{
  const f=e.target.files[0];e.target.value='';if(f)importPlan(JSON.parse(await f.text()))

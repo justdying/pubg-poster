@@ -103,7 +103,7 @@ function drawing(w,h,outputWidth=0){
   a.fillText(l,x+(w-cut+offset)/2,y+h*.54,Math.max(1,w-cut-offset-7))
  }
  function blob(type){
-  return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('当前设备内存不足，请切换到 4K 或减少装备数量')),'image/'+(type==='jpg'?'jpeg':'png'),.95))
+  return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('当前设备内存不足，请切换到 4K 或减少装备数量')),'image/'+(type==='png'?'png':'jpeg'),.90))
  }
  return {a,art,txt,rect,wash,badge,blob}
 }
