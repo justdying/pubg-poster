@@ -43,8 +43,8 @@ function isMaximum(r){
  const l=levelText(r);
  return l==='满级'||(l==='LV.10'&&r.series==='成长型'&&r.sub!=='近战')
 }
-function drawing(w,h){
- let c=el('canvas'),k=Math.min(1.6,15000/h,Math.sqrt((matchMedia("(max-width: 760px)").matches?15500000:30000000)/(w*h)));
+function drawing(w,h,outputWidth=0){
+ let c=el('canvas'),k=outputWidth?outputWidth/w:Math.min(1.6,15000/h,Math.sqrt((matchMedia("(max-width: 760px)").matches?15500000:30000000)/(w*h)));
  c.width=Math.round(w*k);c.height=Math.round(h*k);
  let a=c.getContext('2d');if(!a)throw Error('画布过大，请减少选用数量');
  a.scale(k,k);a.imageSmoothingQuality='high';
@@ -71,16 +71,21 @@ function drawing(w,h){
    a.drawImage(im,x+(b-im.width*z)/2,y+(d-im.height*z)/2,im.width*z,im.height*z);
    return
   }
-  const high=hero&&r.hi,src=high?'art/h'+r.id+'.webp':sheetURL(r);
+  const high=hero&&r.hi,hd=outputWidth&&!high;
+  let src=high?'art/h'+r.id+'.webp':sheetURL(r);
+  if(hd){
+   const sheet='art/'+(90000+Math.floor(r.idx/16))+'.webp';
+   src=typeof asset==='function'?asset(sheet):sheet
+  }
   if(!cache.has(src)){
    if(cache.size>14)cache.delete(cache.keys().next().value);
    let im=pic(src);cache.set(src,im)
   }
   let im=cache.get(src);
   if(!im.complete||!im.naturalWidth)try{await im.decode()}catch{throw Error('图标加载失败，请检查网络后重试')}
-  let u=high?im.width:im.width/10,v=high?im.height:im.height/10;
-  let z=Math.min(b/u,d/v),m=r.idx%100;
-  a.drawImage(im,high?0:m%10*u,high?0:Math.floor(m/10)*v,u,v,x+(b-u*z)/2,y+(d-v*z)/2,u*z,v*z)
+  const stride=hd?4:10;let u=high?im.width:im.width/stride,v=high?im.height:im.height/stride;
+  let z=Math.min(b/u,d/v),m=r.idx%(stride*stride);
+  a.drawImage(im,high?0:m%stride*u,high?0:Math.floor(m/stride)*v,u,v,x+(b-u*z)/2,y+(d-v*z)/2,u*z,v*z)
  }
  function badge(r,x,y,w,h){
   let l=levelText(r);if(!l)return;
@@ -98,7 +103,7 @@ function drawing(w,h){
   a.fillText(l,x+(w-cut+offset)/2,y+h*.54,Math.max(1,w-cut-offset-7))
  }
  function blob(type){
-  return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('当前设备内存不足，请减少装备数量')),'image/'+(type==='jpg'?'jpeg':'png'),.95))
+  return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('当前设备内存不足，请切换到 4K 或减少装备数量')),'image/'+(type==='jpg'?'jpeg':'png'),.95))
  }
  return {a,art,txt,rect,wash,badge,blob}
 }
@@ -107,6 +112,7 @@ function compose(opts){
  const items=opts.items.map(o=>({...(o.cut?clipInfo(o):db.get(o.id)),...o})).sort(order);
  for(const r of items)if(r.amount)r.label=(r.label||r.name)+' ×'+r.amount;
  if(items.length>3500)throw Error('单次最多导出 3500 件装备');
+ if(opts.style==='wide')return landscape(opts,items);
  if(opts.style==='full')return panorama(opts,items);
  if(opts.style==='section'&&items.some(r=>r.feature))return overview(opts,items);
  if(['classic','section'].includes(opts.style)&&items.some(i=>i.cut))return clipsLong(opts,items);
