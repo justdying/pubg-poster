@@ -1,4 +1,4 @@
-importScripts('grid-ocr.js?v=ocr2');
+importScripts('grid-ocr.js?v=smart1');
 // All pixel data stays in a dedicated local browser worker.
 function locate(p,w,h){
  const n=w*h,g=new Uint8Array(n),min=Math.max(26,Math.min(w,h)*.049);
@@ -91,20 +91,21 @@ let index;
 if(typeof self!=='undefined')self.onmessage=async({data:{pixels,w,h,boxes,scale,ids,manual,records}})=>{
  try{
   if(!boxes.length)boxes=locate(pixels,w,h);
-  if(!boxes.length)return postMessage({results:[]});
+
   let notice='';
   if(!manual&&records){
    try{
     const results=await gridReader(pixels,w,h,boxes,ids,records,step=>postMessage({step}));
     if(results){
-     const n=results.filter(r=>r.ocr).length,lv=results.filter(r=>r.level).length,colors=results.filter(r=>r.badge==='异色').length,qty=results.filter(r=>r.amount).length;
-     return postMessage({results,notice:'已读取 '+n+' 个名称、'+lv+' 个等级、'+colors+' 个异色标记和 '+qty+' 个数量。点击卡片可核对原文。'})
+     const n=results.filter(r=>!r.fragment).length,clips=results.length-n,lv=new Set(results.filter(r=>r.level).map(r=>r.fragment?r.box:r.options[0]?.id)).size,colors=results.filter(r=>r.badge==='异色').length,qty=results.filter(r=>r.amount).length;
+     return postMessage({results,notice:(results[0]?.overflow?'单图最多检测 320 个彩色图标。':'')+(results[0]?.noOCR?'文字识别暂不可用。':'')+'图鉴候选 '+n+' 件，保留原图 '+clips+' 件。'+(lv?'读到 '+lv+' 个等级。':'')+(colors?colors+' 个异色标记。':'')+(qty?qty+' 项数量。':'')})
     }
    }catch(e){
     console.warn('OCR unavailable',e);
     notice='文字识别组件未能加载或运行，已改用图标匹配。请检查候选，等级需手动填写。';
    }
   }
+  if(!boxes.length)return postMessage({results:[],notice});
   if(!index){
    let res=await fetch('features.bin');
    let buf=await res.arrayBuffer();if(!res.ok||buf.byteLength!==ids.length*432)throw Error('图鉴索引加载失败，请刷新重试');

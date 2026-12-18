@@ -17,7 +17,7 @@ async function recognize(s,boxes){
  const ids=records.map(r=>!s.config.cat||s.config.cat===r.cat?r.id:null);
  // Keep dimensions of tiny manually selected tiles.
  const res=await new Promise((resolve,reject)=>{
-  worker??=new Worker('recognize.js?v=ocr2');
+  worker??=new Worker('recognize.js?v=smart1');
   worker.onerror=()=>{worker.terminate();worker=null;reject(Error('识别模块未加载，请刷新页面重试'))};
   worker.onmessage=({data})=>{
    if(data.step)$('busy').textContent=data.step;
@@ -25,11 +25,11 @@ async function recognize(s,boxes){
   };
   worker.postMessage({pixels,w,h,ids,manual:!!boxes.length,records:records.map(({name,cat,sub,en,series})=>({name,cat,sub,en,series})),boxes:boxes.map(b=>b.map(a=>a*k)),scale:+s.config.scale},[pixels.buffer])
  });
- c.width=144;c.height=144;
+ c.width=224;c.height=224;
  for(let r of res){
   r.box=r.box.map(v=>Math.round(v/k));
-  let [x,y,w,h]=r.box,z=144/Math.max(w,h);
-  ctx.clearRect(0,0,144,144);ctx.drawImage(image,x,y,w,h,(144-w*z)/2,(144-h*z)/2,w*z,h*z);
+  let [x,y,w,h]=r.box,z=224/Math.max(w,h);
+  ctx.clearRect(0,0,224,224);ctx.drawImage(image,x,y,w,h,(224-w*z)/2,(224-h*z)/2,w*z,h*z);
   r.thumb=c.toDataURL('image/webp',.86)
  }
  return res
@@ -44,7 +44,7 @@ function isMaximum(r){
  return l==='满级'||(l==='LV.10'&&r.series==='成长型'&&r.sub!=='近战')
 }
 function drawing(w,h){
- let c=el('canvas'),k=Math.min(1,15000/h,Math.sqrt(15400000/(w*h)));
+ let c=el('canvas'),k=Math.min(1.6,15000/h,Math.sqrt((matchMedia("(max-width: 760px)").matches?15500000:30000000)/(w*h)));
  c.width=Math.round(w*k);c.height=Math.round(h*k);
  let a=c.getContext('2d');if(!a)throw Error('画布过大，请减少选用数量');
  a.scale(k,k);a.imageSmoothingQuality='high';
@@ -107,17 +107,19 @@ function compose(opts){
  const items=opts.items.map(o=>({...(o.cut?clipInfo(o):db.get(o.id)),...o})).sort(order);
  for(const r of items)if(r.amount)r.label=(r.label||r.name)+' ×'+r.amount;
  if(items.length>3500)throw Error('单次最多导出 3500 件装备');
+ if(opts.style==='full')return panorama(opts,items);
+ if(opts.style==='section'&&items.some(r=>r.feature))return overview(opts,items);
  if(['classic','section'].includes(opts.style)&&items.some(i=>i.cut))return clipsLong(opts,items);
  if(special(opts.style))return themed(opts,items);
  return opts.style==='cover'?coverArt(opts,items):longArt(opts,items)
 }
 async function coverArt(o,items){
- let cars=items.filter(r=>r.cat==='载具'&&/^1202[01]/.test(r.id)).sort((a,b)=>order(a,b)||Number(b.id.startsWith('12021'))-Number(a.id.startsWith('12021')));
+ let cars=items.filter(r=>r.cat==='载具'&&(/^1202[01]/.test(r.id)||r.feature==='载具')).sort((a,b)=>order(a,b)||Number(b.id.startsWith('12021'))-Number(a.id.startsWith('12021')));
  const rank=r=>({'成长型':0,'异色':1,'战场痕迹':2}[r.series]??3);
  let garage=cars.slice(0,3),pool=items.filter(r=>!garage.includes(r));
  if(!pool.length){pool=garage;garage=[]}
  let guns=pool.filter(r=>r.cat==='武器'&&!['挂饰','其他','消耗品'].includes(r.sub)).sort((a,b)=>order(a,b)||rank(a)-rank(b));
- const left=(guns.length?guns:pool).slice(0,5),rest=pool.filter(r=>!left.includes(r)).slice(0,garage.length?30:50);
+ const left=(guns.length?guns:pool).slice(0,5),rest=pool.filter(r=>!left.includes(r)).slice(0,garage.length?48:70);
  const {art,txt,rect,wash,badge,blob}=drawing(2400,1350);
  let side=rest.length||garage.length?983:2312;
  wash(0,0,2400,1350,'#171d28','#070a0f');
@@ -222,7 +224,19 @@ function sheetBoxes(px,w,h){
   while(idx<peaks.length){
    let pred=found[0]+(found.at(-1)-found[0])*found.length/(found.length-1);
    while(idx<peaks.length&&peaks[idx]<pred-d*.10)idx++;
-   if(idx===peaks.length||peaks[idx]>pred+d*.10)break;
+   if(idx===peaks.length)break;
+   if(peaks[idx]>pred+d*.10&&found.length>=4){
+    let jump=0;
+    for(let gap=1;gap<=2;gap++){
+     const goal=pred+gap*(pred-found.at(-1));
+     while(idx<peaks.length&&peaks[idx]<goal-d*.09)idx++;
+     if(idx<peaks.length&&peaks[idx]<=goal+d*.09){jump=gap;break}
+    }
+    if(!jump)break;
+    const step=pred-found.at(-1);
+    for(let j=0;j<jump;j++)found.push(pred+j*step)
+   }
+   if(idx>=peaks.length||peaks[idx]>found.at(-1)+d*1.12)break;
    found.push(peaks[idx++])
   }
   if(found.length>group.length){group=found;pitch=(found.at(-1)-found[0])/(found.length-1)}
@@ -315,9 +329,9 @@ async function detectSheet(s){
  }
  s.items=clips(headers,'通行证').concat(clips(cells,'装备'));
  s.rect=null;
- s.msg='识别到装备长图，已按原图选用 '+(headers.length?headers.length+' 张通行证和 ':'')+cells.length+' 个装备格。保留图中文字和遮挡，未推断名称或等级。点击卡片可调整。';
+ s.msg='识别到装备长图，已按原图选用 '+(headers.length?headers.length+' 张通行证和 ':'')+cells.length+' 件装备。保留图中文字和遮挡，未推断名称或等级。点击卡片可调整。';
  await classifySheet(s,px,c.width,sheet);
- if(!chosen().length&&chooser.value==='cover'&&!pickedTemplate){
+ if(!chosen().length&&['cover','full'].includes(chooser.value)&&!pickedTemplate){
   chooser.value='classic';$('columns').value=String([6,8,10,12,14,16].reduce((a,b)=>Math.abs(a-cols)<Math.abs(b-cols)?a:b));styleUI()
  }
  return true
@@ -326,7 +340,7 @@ function isClip(i){
  return !!i&&typeof i.cut==='string'&&i.cut.length<5500000&&/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(i.cut)&&['装备','通行证','截图'].includes(i.kind)
 }
 function clipInfo(i){
- return {name:i.kind+' '+i.ordinal,cat:i.kind,sub:'原图',cut:i.cut,kind:i.kind,ordinal:i.ordinal}
+ return {name:(i.category?.cat||i.kind)+' '+i.ordinal,cat:i.category?.cat||i.kind,sub:i.category?.sub||'原图',cut:i.cut,kind:i.kind,ordinal:i.ordinal}
 }
 async function clipsLong(o,items){
  const columns=+o.cols||10,section=o.style==='section';
@@ -454,7 +468,7 @@ function filterGroups(list){
  const bar=$('groups'),type=$('subgroup'),state=$('filter').selectedIndex,q=$('query').value.trim();
  const counts=new Map(),subs=new Map();
  const pool=list.filter(m=>{
-  if(![true,!m.skip&&!m.use,m.use,m.skip,current?.items.includes(m)][state])return false;
+  if(![true,!m.skip&&!m.use,m.use,m.skip,current?.items.includes(m),m.use&&!!m.cut,m.use&&!m.cut][state])return false;
   const r=itemGroup(m);
   if(q&&!search({...r,name:[m.label,m.ocr,m.cut?m.kind+' '+m.ordinal:r.name,m.cut?m.ordinal:''].join(' ')},q))return false;
   counts.set(r.cat,(counts.get(r.cat)||0)+1);
@@ -503,4 +517,59 @@ function saveGroup(m){
  const cat=$('editGroup').value,sub=$('editType').value,old=itemGroup(m);
  if(cat===old.cat&&sub===(old.sub||''))return;
  m.category=cleanGroup({cat,sub})||{cat:'未分类'}
+}
+
+async function overview(o,items){
+ const parts=new Map();
+ for(const r of items){
+  const id=r.feature==='武器'?'主打武器':r.feature==='载具'?'载具展示':r.cat||'其他';
+  if(!parts.has(id))parts.set(id,[]);
+  parts.get(id).push(r)
+ }
+ const cols=+o.cols||10,step=1728/cols;
+ const sections=Array.from(parts,([name,list])=>{
+  const hero=name==='主打武器',cars=name==='载具展示';
+  const n=hero?2:cars?Math.min(3,list.length):cols;
+  return {name,list,hero,cars,n,pitch:hero?240:cars?280:Math.round(step*1.28)}
+ });
+ const H=sections.reduce((y,s)=>y+92+s.pitch*Math.ceil(s.list.length/s.n),148)+(o.mark?76:32);
+ const {rect,txt,art,wash,badge,blob}=drawing(1800,H);
+ rect(0,0,1800,H,'#0b1018');rect(0,0,1800,9,golden);
+ txt(o.title||'装备一览',40,81,70,1280);txt(items.length+' 件选用',1754,82,36,380,golden,'right');
+ let y=148;
+ for(const {name,list,hero,cars,n,pitch} of sections){
+  rect(40,y+20,10,39,golden);txt(name,66,y+41,38,1060);
+  txt(String(list.length).padStart(2,'0'),1756,y+42,34,260,dim,'right');
+  y+=84;
+  for(let j=0;j<list.length;j+=n){
+   const line=list.slice(j,j+n),wide=hero||cars;
+   const d=1728/(wide?line.length:n);
+   await Promise.all(line.map(async (r,i)=>{
+    const x=36+i*d,b=d-10,h=pitch-12;
+    wash(x,y,b,h,hero?'#302948':'#222d3e','#141b27');
+    if(hero){
+     rect(x,y,5,h,golden);
+     const label=r.label||(!r.cut?r.name.split(' - ')[0]:'');
+     if(label){
+      const q=Math.min(264,b*.33);
+      if(r.level)badge(r,x+24,y+22,156,56);
+      txt(label,x+24,y+117,38,q-30);txt(r.model||'',x+24,y+171,28,q-32,dim);
+      await art(r,x+q,y+12,b-q-15,h-24,true)
+     }else{
+      await art(r,x+10,y+9,b-20,h-18,true);badge(r,x+8,y+8,144,50)
+     }
+    }else{
+     const label=r.label||(!r.cut?r.name:'');
+     const fs=cars?32:Math.floor(d*.148),bottom=label?fs+24:6;
+     await art(r,x+6,y+7,b-12,h-bottom-7,cars||!!r.hi);
+     if(label)txt(label,x+b/2,y+h-fs*.67-9,fs,b-15,light,'center');
+     if(r.level)badge(r,x+4,y+4,Math.min(b-8,112),40)
+    }
+   }));
+   y+=pitch
+  }
+  y+=8
+ }
+ if(o.mark)txt(o.mark,1756,H-45,30,1650,dim,'right');
+ return blob(o.format)
 }

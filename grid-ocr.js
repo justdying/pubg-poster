@@ -24,7 +24,7 @@ function shapeVector(px,stride,[x,y,w,h]){
 const gridReader=(()=>{
 // Detect inventory cards with saturated gold / purple panels and captions.
 function cardLayout(p,w,h,[x,y,b,d]){
- if(b<42||d<42||b/d<.84||b/d>1.2||x<0||x+b>w||y<0||y+d>h)return;
+ if(b<22||d<22||b/d<.84||b/d>1.2||x<0||x+b>w||y<0||y+d>h)return;
  let gold=0,purple=0,total=0,ribbon=0;
  for(let j=3;j<d-3;j+=3)for(let i=3;i<b-3;i+=3){
   const k=((j+y)*w+x+i)*4,R=p[k],G=p[k+1],B=p[k+2];total++;
@@ -66,7 +66,7 @@ function maskedIcon(p,w,[x,y,b,d],layout){
 }
 // Straighten the diagonal level ribbon and isolate white type below each icon.
 function textPatch(p,w,h,[x,y,b,d],badge=false){
- const scale=badge?2:1,W=Math.round(b*(badge?.56:1.06)*scale),H=Math.round(d*(badge?.17:.188)*scale);
+ const scale=badge?2:1,W=Math.round(b*(badge?.56:1.06)*scale),H=Math.round(d*(badge?.17:(b<80?.26:.188))*scale);
  const a=new Uint8Array(W*H);
  let l=W,r=0,t=H,f=0,ink=0;
  for(let j=0;j<H;j++)for(let i=0;i<W;i++){
@@ -244,31 +244,487 @@ function combine(rows,ids,shape,v,caption,ribbon,box){
  const options=ranked.slice(0,6).map(o=>({id:ids[o.i],score:Math.round(100*(o.visual*.59+o.text*.41))}));
  const level=best.agree&&mark!=='异色'?mark:'';
  // Exact labels can disambiguate tiny, almost identical gun silhouettes.
- const auto=best.agree&&(!ribbon||!!mark)&&(
+ // Accept a clipped long label only when both channels independently agree.
+ const uniquePrefix=best.text===.88&&q.length>=7&&caption.confidence>=.95&&
+  /[.。…]{1,}$/.test(ocr.trim())&&best.visual>=.82&&gap>.48&&
+  ranked.every(e=>e===best||rows[e.i].name===r.name||(!e.text&&e.visual<best.visual-.08));
+ const auto=best.agree&&(!ribbon||!!mark)&&(uniquePrefix||
   (best.text===1&&gap>=.035&&best.visual>=.58)||
   (best.text>=.88&&gap>=.022&&best.visual>=.91&&caption.confidence>=.84)
  );
  return {box,options,auto:!!auto,reason:!best.agree?'角标不符':!best.text?'核对文字':'待核对',ocr,level,
   badge:mark, ...(r.en==='SCRAP'&&q==='齿轮币'?{label:ocr}:{})}
 }
-async function readGrid(p,w,h,boxes,ids,records,progress){
+
+// Browser-side multi-scale object proposals
+// Multiple scales, independent candidates. Return pixel boxes, not a regular grid.
+function components(mask,w,h,minimum){
+ const q=new Int32Array(w*h),boxes=[];
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=y*w+x;
+  if(!mask[i])continue;
+  let end=1,l=x,t=y,r=x,b=y;q[0]=i;mask[i]=0;
+  for(let j=0;j<end;j++){
+   const k=q[j],a=k%w,c=Math.floor(k/w);
+   if(a<l)l=a;if(a>r)r=a;if(c<t)t=c;if(c>b)b=c;
+   for(const v of [k-w,k+w,k-1,k+1])if(mask[v]&&Math.abs(v%w-a)<=1){q[end++]=v;mask[v]=0}
+  }
+  if(end>minimum)boxes.push([l,t,r-l+1,b-t+1,end])
+ }
+ return boxes
+}
+function overlap([x,y,a,b],[u,v,c,d]){
+ return Math.max(0,Math.min(x+a,u+c)-Math.max(x,u))*Math.max(0,Math.min(y+b,v+d)-Math.max(y,v))/Math.min(a*b,c*d)
+}
+function inventory(p,w,h){
+ const gold=new Uint8Array(w*h),purple=new Uint8Array(w*h),peach=new Uint8Array(w*h);
+ for(let i=0;i<w*h;i++){
+  const r=p[i*4],g=p[i*4+1],b=p[i*4+2];
+  gold[i]=r>170&&g>125&&b<105&&r>g*.83;
+  purple[i]=r>85&&b>80&&g<r*.73&&Math.abs(r-b)<r*.50;
+  peach[i]=r>125&&g>57&&b>40&&r-g>26&&r-b>41
+ }
+ let seeds=[],cards=[];
+ for(const mask of [gold,purple]){
+  const src=mask.slice();
+  for(const [x,y,a,b,n] of components(mask,w,h,120)){
+   if(a<22||b<22||a/b<.84||a/b>1.18||n<a*b*.14)continue;
+   let sides=[0,0,0,0];
+   for(let i=1;i<Math.min(a,b)-1;i++){
+    const z=(y+i)*w+x;
+    sides[0]+=src[z+1];sides[1]+=src[z+a-2];
+    sides[2]+=src[(y+1)*w+x+i];sides[3]+=src[(y+b-2)*w+x+i]
+   }
+   if(sides.filter(v=>v>Math.min(a,b)*.57).length>=2&&n>a*b*.23)seeds.push([x,y,a,b])
+  }
+ }
+ const same=(a,b)=>Math.abs(a[2]-b[2])<a[2]*.10&&Math.abs(a[3]-b[3])<a[3]*.1;
+ const kin=(a,b)=>a!==b&&same(a,b)&&(Math.abs(a[0]-b[0])<a[2]*.12||Math.abs(a[1]-b[1])<a[3]*.12);
+ const add=box=>{if(!cards.some(c=>overlap(c,box)>.44))cards.push(box.slice(0,4))};
+ for(const s of seeds){
+  const [x,y,a,b]=s;
+  if(seeds.some(v=>kin(s,v))||seeds.length<4){add(s);continue}
+  let jumps=0;
+  for(let i=2;i<Math.min(a,b)-2;i++){
+   for(const [k,v] of [[(y+i)*w+x,-1],[(y+i)*w+x+a-1,1],[(y*w+x+i),-w],[(y+b-1)*w+x+i,w]]){
+    if(k+v<0||k+v>=w*h)continue;
+    if(Math.max(...[0,1,2].map(c=>Math.abs(p[4*(k-v)+c]-p[4*(k+v)+c])))>39)jumps++
+   }
+  }
+  if(jumps>Math.min(a,b)*2.5)add(s)
+ }
+ // Recheck partial borders at intersections only with substantial local color support.
+ const tested=new Set();
+ const visible=cards.slice(0,320);
+ for(const c of visible)for(const r of visible){
+  if(!visible.some(t=>t!==c&&same(t,c)&&Math.abs(t[0]-c[0])<3)||!visible.some(t=>t!==r&&same(t,r)&&Math.abs(t[1]-r[1])<3))continue;
+  const key=c[0]+','+r[1]+','+c[2];
+  if(tested.has(key))continue;tested.add(key);
+  if(!same(c,r))continue;
+  const box=[c[0],r[1],c[2],r[3]], [x,y,a,b]=box;
+  if(x+a>w||y+b>h||cards.some(v=>overlap(v,box)>.44))continue;
+  let hits=0,edges=0,green=0;
+  for(let j=0;j<b;j++)for(let i=0;i<a;i++){
+   const k=(j+y)*w+x+i,R=p[k*4],G=p[k*4+1],B=p[k*4+2];
+   if(i/a-j/b>.5&&G>R*1.15&&G>B*1.35)green++;
+   if((R>170&&G>125&&B<105&&R>G*.83)||(R>85&&B>80&&G<R*.73&&Math.abs(R-B)<R*.50)){
+    hits++;if(j===1||i===1||j===b-2||i===a-2)edges++
+   }
+  }
+  if(green>.028*a*b||hits>a*b*.08&&edges>(a+b)*.42)add(box)
+ }
+ cards.sort((a,b)=>Math.abs(a[1]-b[1])<5?a[0]-b[0]:a[1]-b[1]);
+ // Find wide weapon cards by repeated warm panels, even when text obscures the right edge.
+ const raw=components(peach,w,h,600).filter(([x,y,a,b,n])=>b>32&&a>b*.94&&a<b*2.6&&n>.26*a*b);
+ const rows=raw.filter(t=>raw.filter(r=>Math.abs(r[0]-t[0])<t[3]*.18&&Math.abs(r[3]-t[3])<t[3]*.15).length>=3);
+ const strips=rows.map(([x,y,a,b])=>[x,y,Math.min(w-x,Math.round(2.27*b)),b]);
+ return {cards,strips}
+}
+// Anchor pyramid. Two shared pointwise layers predict background, vehicle, weapon and box offsets.
+function scanObjects(p,w,h,weights,blocked){
+ const W=w+1,Y=new Uint32Array(W*(h+1)),S=new Uint32Array(Y.length);
+ for(let y=1;y<=h;y++){
+  let l=0,s=0;
+  for(let x=1;x<=w;x++){
+   const k=((y-1)*w+x-1)*4,i=y*W+x,r=p[k],g=p[k+1],b=p[k+2];
+   l+=Math.round((r+g+b)/3);s+=Math.max(r,g,b)-Math.min(r,g,b);
+   Y[i]=Y[i-W]+l;S[i]=S[i-W]+s
+  }
+ }
+ const f=new Float32Array(144),hidden=new Float32Array(48),out=new Float32Array(7);
+ function predict(x,y,a,b){
+  let m=0,n=0,u=0,v=0,k=0;
+  for(let j=0;j<6;j++)for(let i=0;i<12;i++){
+   const l=x+Math.round(a*i/12),r=x+Math.round(a*(i+1)/12),t=y+Math.round(b*j/6),d=y+Math.round(b*(j+1)/6);
+   const area=(r-l)*(d-t)*255;
+   const A=t*W+l,B=t*W+r,C=d*W+l,D=d*W+r;
+   const L=f[k++]=(Y[D]+Y[A]-Y[B]-Y[C])/area;
+   const H=f[k++]=(S[D]+S[A]-S[B]-S[C])/area;
+   m+=L;n+=H;u+=L*L;v+=H*H
+  }
+  m/=72;n/=72;u=Math.sqrt(Math.max(0,u/72-m*m));v=Math.sqrt(Math.max(0,v/72-n*n));
+  if(u<.035)return;
+  for(let i=0;i<144;i+=2){f[i]=(f[i]-m)/(u+.055);f[i+1]=(f[i+1]-n)/(v+.055)}
+  hidden.set(weights.subarray(6912,6960));out.set(weights.subarray(7296,7303));
+  for(let i=0,j=0;i<144;i++)for(let c=0;c<48;c++)hidden[c]+=f[i]*weights[j++];
+  for(let i=0,j=6960;i<48;i++)for(let c=0;c<7;c++)out[c]+=Math.max(0,hidden[i])*weights[j++];
+  const cls=out[1]>out[2]?1:2;
+  const prob=1/(1+Math.exp(out[0]-out[cls])+Math.exp(out[3-cls]-out[cls]));
+  if(prob<.78)return;
+  const cx=x+a*(.5+out[3]/6),cy=y+b*(.5+out[4]/5);
+  const bw=Math.min(a*1.08,Math.max(a*.60,a*(.83+out[5]/4))),bh=Math.min(b*1.08,Math.max(b*.36,b*(.66+out[6]/3)));
+  return {cls,prob,cx,cy,bw,bh,box:[Math.max(0,Math.round(cx-bw/2)),Math.max(0,Math.round(cy-bh/2)),Math.round(bw),Math.round(bh)]}
+ }
+ const props=[],long=Math.max(w,h);
+ for(let a=Math.min(w,Math.round(long*.39));a>Math.max(76,long*.11);a=Math.floor(a*.80)){
+  const b=Math.round(a*.48);
+  if(b>h)continue;
+  const nx=Math.ceil((w-a)/(a*.084)),ny=Math.ceil((h-b)/(b*.123));
+  for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++){
+   const x=Math.round(i*(w-a)/(nx||1)),y=Math.round(j*(h-b)/(ny||1));
+   if(blocked.some(c=>overlap(c,[x+a*.16,y+b*.15,a*.68,b*.7])>.38))continue;
+   const t=predict(x,y,a,b);if(t)props.push(t)
+  }
+ }
+ const picks=[];
+ for(const t of props.sort((a,b)=>b.prob-a.prob)){
+  if(t.prob<.96||picks.some(q=>overlap(q.box,t.box)>.38))continue;
+  const votes=props.filter(q=>q.cls===t.cls&&q.bw>t.bw*.64&&q.bw<t.bw*1.52&&Math.abs(q.cx-t.cx)<t.bw*.16&&Math.abs(q.cy-t.cy)<t.bh*.27);
+  if(votes.length<4)continue;
+  const avg=k=>votes.reduce((v,q)=>v+q[k],0)/votes.length;
+  const a=Math.round(avg('bw')*1.12),b=Math.round(avg('bh')*1.17);
+  const x=Math.max(0,Math.round(avg('cx')-a/2)),y=Math.max(0,Math.round(avg('cy')-b/2));
+  picks.push({cls:t.cls,box:[x,y,Math.min(w-x,a),Math.min(h-y,b)],votes:votes.length,score:t.prob})
+ }
+ return picks.sort((a,b)=>b.votes-a.votes)
+}
+function widePanels(p,w,h,cards,strips,props){
+ const panels=[];
+ const edge=Math.min(...cards.map(b=>b[0]));
+ for(const [x,y,a,b] of strips){
+  const cut=Math.min(w,edge-4,x+Math.round(6*b)),l=x+a;
+  const hero=cut>l+b?[l,y,cut-l,b]:[x,y,a,b];
+  panels.push({box:hero,sourceBox:[x,y,a,b],kind:'武器'})
+ }
+ const cars=props.filter(o=>o.cls===1);
+ if(!cards.length||!strips.length)return panels;
+ const low=cards.filter(s=>s[1]>h*.25);
+ const bottom=Math.max(...cards.map(b=>b[1]+b[3]));
+ const right=Math.max(...low.map(b=>b[0]+b[2]));
+ // In side-by-side layouts, learn panel bounds from simultaneous color changes.
+ if(right>w*.4&&right<w*.88&&bottom>h*.55){
+  const x=right+Math.round(w*.004),a=w-x;
+  const seams=[];
+  for(let y=Math.floor(h*.22);y<h;y++){
+   let v=0;
+   for(let i=0;i<a;i++){
+    const k=(y*w+x+i)*4,l=k-w*4;
+    if(Math.max(Math.abs(p[k]-p[l]),Math.abs(p[k+1]-p[l+1]),Math.abs(p[k+2]-p[l+2]))>14)v++
+   }
+   if(v<a*.48)continue;
+   if(seams.length&&y-seams.at(-1).end<Math.max(3,a*.03)){
+    const last=seams.at(-1);last.end=y;if(last.v<v){last.y=y;last.v=v}
+   }else seams.push({y,end:y,v})
+  }
+  const divs=seams.filter(t=>t.v>a*.77&&t.end-t.y<a*.04).map(t=>t.y);
+  let pairs=[];
+  for(let i=1;i<divs.length;i++){
+   const d=divs[i]-divs[i-1];
+   if(d>a*.30&&d<a*.57)pairs.push([divs[i-1],divs[i]])
+  }
+  const regions=pairs.filter(([u,v])=>cars.some(t=>overlap(t.box,[x,u,a,v-u])>.60));
+  if(regions.length){
+   let [t,b]=regions[0];
+   const prior=seams.filter(q=>q.y<t-a*.30&&q.y>t-a*.53&&q.end-q.y<a*.045).sort((a,b)=>b.v-a.v)[0];
+   if(prior)regions.unshift([prior.y,t]);
+   for(const [u,v] of regions)panels.push({box:[x,u,a,v-u],kind:'载具'})
+  }
+ }else if(bottom<h*.58&&cars.some(t=>t.box[0]>w*.61&&t.box[1]>bottom)){
+  // A lower gallery can have a different number of horizontal bands on each side.
+  const left=edge+Math.round((w-edge)*.075);
+  const mid=Math.round((left+w)/2);
+  for(const [u,v] of [[left,mid],[mid,w]]){
+   const span=v-u,start=Math.round(bottom+.032*span);
+   const strength=[];
+   for(let y=start;y<h;y++){
+    let signal=0;
+    for(let x=u;x<v;x++){
+     const k=(y*w+x)*4;
+     signal+=Math.max(0,Math.max(p[k],p[k+1],p[k+2])-68)
+    }
+    strength.push(signal/span)
+   }
+   const rad=Math.max(2,Math.floor(span*.025));
+   const curve=strength.map((_,i)=>strength.slice(Math.max(i-rad,0),i+rad+1).reduce((a,b)=>a+b,0)/(2*rad+1));
+   const peaks=[];
+   for(let i=rad;i<curve.length-rad;i++)
+    if(curve[i]>11&&curve[i]>=curve[i-1]&&curve[i]>curve[i+1])peaks.push(i);
+   const centers=[];
+   for(const t of peaks.sort((a,b)=>curve[b]-curve[a])){
+    if(t<span*.08||t>curve.length-span*.18||centers.some(c=>Math.abs(t-c)<span*.297))continue;
+    centers.push(t)
+   }
+   centers.sort((a,b)=>a-b);
+   for(const [j,c] of centers.entries()){
+    const top=Math.max(0,Math.round(j?(c+centers[j-1])/2:c-.19*span));
+    const end=Math.min(curve.length,Math.round(j+1<centers.length?(c+centers[j+1])/2:c+.19*span));
+    panels.push({box:[u,top+start,v-u,end-top],kind:'载具'})
+   }
+  }
+ }
+ return panels
+}
+// Split a showcase using detected badge anchors and the horizontal highlights over the inventory.
+function showcase(p,w,h){
+ const mask=new Uint8Array(w*h);
+ for(let i=0;i<mask.length;i++){
+  const k=i*4,r=p[k],g=p[k+1],b=p[k+2];
+  mask[i]=(r>155&&g>110&&b<112)||(r<173&&g>180&&b>174)
+ }
+ const bars=components(mask,w,h,160).filter(([x,y,a,b])=>a>w*.034&&a<w*.20&&a/b>2.25&&a/b<4.3);
+ const rows=bars.filter(r=>bars.filter(t=>Math.abs(t[0]-r[0])<r[2]*.09&&Math.abs(t[2]-r[2])<r[2]*.12).length>=3);
+ if(rows.length<3||rows[0][0]>w*.25)return [];
+ const pitch=(rows.at(-1)[1]-rows[0][1])/(rows.length-1);
+ if(pitch<rows[0][3]*1.9||pitch>rows[0][3]*5)return [];
+ const [x,y,a,b]=rows[0],start=Math.floor(y-b*.50),stop=Math.min(h,Math.ceil(y+b*.20));
+ let best=0,left=0,right=0,top=0;
+ for(let j=start;j<stop;j++){
+  let l=w,r=0,n=0;
+  for(let i=Math.floor(.33*w);i<w;i++){
+   const k=(j*w+i)*4;
+   if(p[k]+p[k+1]+p[k+2]>420){l=Math.min(l,i);r=i;n++}
+  }
+  if(n>best){best=n;left=l;right=r;top=j}
+ }
+ if(best<.24*w||left<x+a*2.3)return [];
+ const out=[];
+ for(const [l,t,d,f] of rows){
+  const u=Math.round(l+d*1.36);
+  out.push({box:[u,Math.max(0,t-4),left-u-Math.round(.18*pitch),Math.round(.91*pitch)],kind:'武器',title:[l,t,d,f]})
+ }
+ const width=right-left+1;
+ let score=-1,cols=0;
+ for(let n=4;n<=16;n++){
+  if(width/n<pitch*.45||width/n>pitch*1.3)continue;
+  let s=0;
+  for(let i=1;i<n;i++)for(let y=top+4;y<Math.min(h,top+pitch*1.9);y+=2){
+   const k=(y*w+Math.round(left+i*width/n))*4;s+=p[k]+p[k-8]+p[k+4]
+  }
+  if(score<0||s/(n-1)<score){cols=n;score=s/(n-1)}
+ }
+ if(!cols)return [];
+ const cw=width/cols;
+ let bottom=top;
+ for(let i=0;i<rows.length;i++){
+  const t=Math.round(top+1.31*cw*i);
+  if(t+cw>=h)break;
+  let density=0;
+  for(let j=t+3;j<t+cw;j+=3)for(let l=left;l<right;l+=3){
+   const k=(j*w+l)*4;
+   if(p[k]+p[k+1]+p[k+2]>200)density++
+  }
+  if(density*9/(cw*width)<.23)break;
+  for(let c=0;c<cols;c++)out.push({box:[Math.round(left+cw*c),t,Math.floor(cw),Math.floor(cw*1.30)],kind:'装备'});
+  bottom=Math.round(t+cw*1.31)
+ }
+ const floor=Math.min(h,Math.round(rows.at(-1)[1]+pitch*.9));
+ if(floor-bottom>pitch*1.5){
+  const count=Math.max(1,Math.round(width/(floor-bottom)));
+  for(let i=0;i<count;i++)out.push({box:[Math.round(left+width*i/count),Math.round(bottom+pitch*.36),Math.floor(width/count),Math.floor(floor-bottom-.36*pitch)],kind:'载具'})
+ }
+ return out
+}
+function looseIcons(p,w,h){
+ const rgb=[0,1,2].map(k=>[p[k],p[(w-1)*4+k],p[(h-1)*w*4+k],p[(h*w-1)*4+k]].sort((a,b)=>a-b)[1]);
+ let mask=new Uint8Array(w*h),sat=0,total=0;
+ for(let i=0;i<w*h;i++){
+  let k=i*4,r=p[k],g=p[k+1],b=p[k+2];
+  if(p[k+3]>48&&Math.max(Math.abs(r-rgb[0]),Math.abs(g-rgb[1]),Math.abs(b-rgb[2]))>44){
+   mask[i]=1;total++;if(Math.max(r,g,b)-Math.min(r,g,b)>32)sat++
+  }
+ }
+ if(total>w*h*.66||total<.003*w*h)return [];
+ const boxes=[];
+ for(const [x,y,a,b,area] of components(mask,w,h,Math.max(180,w*h*.001))){
+  if(a<25||b<25||a>6*b||b>4*a||area<.1*a*b||area>.91*a*b)continue;
+  const pad=Math.round(Math.max(a,b)*.035),l=Math.max(0,x-pad),t=Math.max(0,y-pad);
+  const box=[l,t,Math.min(w-l,a+2*pad),Math.min(h-t,b+2*pad)];
+  if(!boxes.some(r=>overlap(r.box,box)>.40))boxes.push({box,kind:'装备',isolate:rgb})
+ }
+ return boxes.slice(0,120)
+}
+async function detectObjects(p,w,h,classic){
+ const {cards,strips}=inventory(p,w,h);
+ if(cards.length>320)return {cards:cards.slice(0,320),panels:[],overflow:true};
+ // Keep the precise contour when every detected card agrees with the existing locator.
+ if(classic.length===cards.length&&cards.length&&classic.every(b=>cards.some(c=>overlap(b,c)>.9)))return {cards:classic,panels:[]};
+ if(!cards.length&&!strips.length){
+  const panels=showcase(p,w,h);
+  if(panels.length)return {cards:[],panels};
+  if(classic.length>=2)return null;
+ }
+ if(!strips.length&&cards.length)return {cards,panels:[]};
+ const weights=new Float32Array((await readAsset('objects.bin',()=>{})).buffer);
+ const props=scanObjects(p,w,h,weights,cards.concat(strips));
+ const panels=widePanels(p,w,h,cards,strips,props);
+ if(!panels.length&&!cards.length){
+  for(const item of looseIcons(p,w,h)){
+   const vote=props.find(t=>overlap(t.box,item.box)>.65&&t.votes>=8);
+   item.kind=vote?(vote.cls===1?'载具':'武器'):'装备';
+   panels.push(item)
+  }
+ }
+ return cards.length||panels.length?{cards,panels}:null
+}
+function part(p,w,[x,y,a,b],l,t,r,d,mode=0){
+ const width=Math.round((r-l)*a)+4,height=Math.round((d-t)*b)+4;
+ const pixels=new Uint8Array(width*height).fill(255);
+ for(let i=2;i<width-2;i++)for(let j=2;j<height-2;j++){
+  let k=((y+Math.round(t*b)+j-2)*w+x+Math.round(l*a)+i-2)*4,R=p[k],G=p[k+1],B=p[k+2];
+  let v=mode===0?Math.min(R,G,B):mode===1?R-B:mode===2?G-B:mode===3?G:Math.min(255,Math.max(0,(G-B)*1.9));
+  pixels[j*width+i]=255-Math.min(255,Math.max(0,(v-(mode===0?136:mode===3?133:42))*(mode===0?2.5:2)))
+ }
+ return {width,height,pixels}
+}
+function commonScore(name,raw){
+ const l=key(name),r=key(raw);
+ if(l.length<2||r.length<2)return 0;
+ let dp=new Uint16Array(r.length+1);
+ for(const c of l){
+  let last=0;
+  for(let i=1;i<=r.length;i++){
+   const old=dp[i];
+   dp[i]=r[i-1]===c?last+1:Math.max(dp[i-1],dp[i]);last=old
+  }
+ }
+ const n=dp[r.length];
+ return n<2?0:2*n/(l.length+r.length)
+}
+async function readPanel(p,w,panel,rows,ids,engine){
+ const {box,sourceBox,kind,title,isolate}=panel;
+ const result={box,options:[],auto:true,fragment:kind,reason:'原图展示'};
+ if(sourceBox||title){
+  const k=title||sourceBox;
+  const texts=title?[await decodeText(engine,part(p,w,[k[0],k[1]+k[3],Math.round(k[2]*1.45),Math.round(k[3]*1.87)],0,0,1,1))]:
+    await Promise.all([.60,.95].map(r=>decodeText(engine,part(p,w,k,.035,.66,r,.95))));
+  const level=await decodeText(engine,title?part(p,w,k,0,0,1,1,1):part(p,w,k,.05,.50,.27,.68,3));
+  const z=level.text.replace(/\s/g,'');
+  if(!title&&/max/i.test(z)&&level.confidence>=.68)result.level='满级';
+  else if(!title&&level.confidence>=.72){
+   const ratio=z.match(/^([1-9]|10)\/(10|[1-9])(?!\d)/);
+   if(ratio&&+ratio[1]<=+ratio[2])result.level=ratio[1]
+  }
+  result.ocr=texts[0].text;
+  const ranked=[];
+  for(let i=0;i<rows.length;i++){
+   const r=rows[i];if(!ids[i]||r.series!=='成长型')continue;
+   const name=r.name.split(/\s*-\s*/)[0];
+   let score=0;
+   for(const v of texts){
+    const raw=key(v.text);
+    let m=Math.max(commonScore(name,raw),commonScore(r.name,raw));
+    if(raw.startsWith(key(name)))m=Math.max(m,.93);
+    if(r.model&&raw.includes(key(r.model)))m+=.12;
+    score=Math.max(score,Math.min(1,m))
+   }
+   ranked.push({id:ids[i],score:Math.round(score*100)})
+  }
+  result.options=ranked.sort((a,b)=>b.score-a.score).slice(0,6);
+  if(!title&&result.options[0]?.score>=80&&result.options[0].score-(result.options[1]?.score||0)>=9){
+   delete result.fragment;result.reason='文字匹配'
+  }
+  result.sourceBox=sourceBox
+ }
+ if(isolate){
+  const [x,y,a,b]=box,buf=new Uint8Array(a*b*4);
+  for(let i=0;i<a*b;i++){
+   const k=((y+Math.floor(i/a))*w+x+i%a)*4;
+   if(Math.max(...isolate.map((v,j)=>Math.abs(p[k+j]-v)))>42)buf.set(p.subarray(k,k+4),i*4)
+  }
+  const hit=combine(rows,ids,engine.shape,shapeVector(buf,a,[0,0,a,b]),null,null,box);
+  const best=hit.options[0];
+  if(!best||best.score<54)return null;
+  result.options=hit.options;result.auto=false;
+  result.fragment=rows[ids.indexOf(best.id)].cat;
+  if(best.score>=58&&best.score-hit.options[1]?.score>=2){delete result.fragment;result.auto=true}
+ }
+ return result
+}
+function compactMatch(p,w,box,layout,data,ids,records){
+ const [x,y,a,b]=box,hero=layout.badge,src=new Float32Array(144*3),bg=new Float32Array(432);
+ let bud=0;
+ const weights=new Float32Array(144);
+ for(let i=0;i<144;i++){
+  const j=i%12,k=Math.floor(i/12),u=Math.round(x+a*j/12),v=Math.round(y+b*k/12);
+  const r=Math.round(x+a*(j+1)/12),d=Math.round(y+b*(k+1)/12),n=(r-u)*(d-v);
+  for(let yy=v;yy<d;yy++)for(let xx=u;xx<r;xx++)for(let c=0;c<3;c++)src[3*i+c]+=p[(yy*w+xx)*4+c]/n;
+  const colors=layout.gold?[246+j,159+4*j+3.4*k,9]:[152+.6*j,72-1.6*k,152+j*.8];
+  for(let c=0;c<3;c++)bg[3*i+c]=colors[c];
+  weights[i]=hero&&j-k>=6?0:(k*j===0||k===11||j===11?.24:1);
+  for(let c=0;c<3;c++)bud+=weights[i]*(bg[3*i+c]-src[3*i+c])**2
+ }
+ let rank=[];
+ for(let i=0;i<ids.length;i++){
+  if(!ids[i])continue;
+  let error=0,n=i*288;
+  for(let k=0;k<144;k++,n+=2){
+   const v=data[n],u=data[n+1],alpha=1-(u&15)/15,j=k*3;
+   const dr=src[j]-(v>>4)*17-bg[j]*alpha;
+   const dg=src[j+1]-(v&15)*17-bg[j+1]*alpha;
+   const db=src[j+2]-(u>>4)*17-bg[j+2]*alpha;
+   error+=weights[k]*(dr*dr+dg*dg+db*db)
+  }
+  rank.push({id:ids[i],score:(hero&&records[i].series==='成长型'?1.5:0)+Math.round(1000*(1-error/Math.max(1,bud)))/10})
+ }
+ rank.sort((a,b)=>b.score-a.score);
+ return rank.slice(0,6)
+}
+async function readGrid(p,w,h,classic,ids,records,progress){
+ progress('正在定位不同大小的装备…');
+ const found=await detectObjects(p,w,h,classic);
+ if(!found)return;
+ const {cards:boxes,panels}=found;
  const cards=boxes.map(box=>cardLayout(p,w,h,box));
- if(!boxes.length||cards.filter(Boolean).length<boxes.length*.8)return;
  const patches=boxes.map((box,i)=>cards[i]&&textPatch(p,w,h,box));
- if(patches.filter(Boolean).length<boxes.length*.45)return;
- const engine=await loadEngine(progress);
+ let engine;
+ try{engine=await loadEngine(progress)}
+ catch(e){
+  if(!panels.length&&classic.length===boxes.length)throw e;
+  const raw=panels.filter(r=>!r.isolate).map(({box,kind})=>({box,fragment:kind,auto:true,options:[]}));
+  return raw.concat(boxes.map(box=>({box,fragment:'装备',auto:true,options:[]}))).map(m=>({...m,noOCR:true}))
+ }
  if(engine.shape.length!==records.length*192)throw Error('图标索引与图鉴不匹配');
+ const compact=boxes.some(b=>b[2]<91)?await readAsset('compact.bin',()=>{}).catch(()=>null):null;
  const rows=records.map(r=>({...r,keys:labels(r)})),out=[];
+ for(const panel of panels){
+  progress('正在核对展示大图　'+(out.length+1)+' / '+panels.length);
+  const hit=await readPanel(p,w,panel,rows,ids,engine);
+  if(hit){if(panel.sourceBox||panel.title||panel.kind==='载具')hit.feature=panel.kind;out.push(hit)}
+ }
  for(let i=0;i<boxes.length;i++){
-  const box=boxes[i],layout=cards[i],patch=patches[i];
+  const box=boxes[i],layout=cards[i]||(compact&&boxes[i][2]<91?{gold:true,badge:true}:null),patch=patches[i];
   progress('核对图标、名称和等级　'+(i+1)+' / '+boxes.length);
-  if(!layout){out.push({box,options:[],reason:'未读到卡片',auto:false});continue}
+  if(!layout){out.push({box,fragment:'装备',options:[],auto:true});continue}
   const v=maskedIcon(p,w,box,layout);
   const caption=patch&&await decodeText(engine,patch);
   const corner=layout.badge&&textPatch(p,w,h,box,true);
   const badge=corner&&await decodeText(engine,corner);
   const item=combine(rows,ids,engine.shape,v,caption,badge,box);
   if(layout.badge&&!item.badge){item.auto=false;item.reason='核对角标'}
+  if(compact&&box[2]<91){
+   const hits=compactMatch(p,w,box,layout,compact,ids,records);
+   if(hits.length){
+    const first=hits[0],best=records[ids.indexOf(first.id)],gap=first.score-(hits.find(z=>records[ids.indexOf(z.id)].name!==best.name)?.score||0);
+    if(!item.auto){
+     item.options=hits.map(o=>({...o,score:Math.min(100,Math.max(0,Math.round(o.score)))}));
+     const conflict=item.badge==='异色'?best.series!=='异色':item.badge&&best.series!=='成长型';
+     item.auto=!conflict&&((first.score>=87&&gap>=3.5)||(first.score>=82&&gap>=12));
+     if(best.series!=='成长型')item.level='';
+     if(item.badge&&best.series==='成长型'&&!conflict)item.level=item.badge;
+     if(!item.auto)item.guess=first.score>74?{cat:best.cat,sub:best.sub,guess:true}:null
+    }
+   }
+  }
   const r=records[ids.indexOf(item.options[0]?.id)];
   if(r?.cat==='货币与道具'){
    const qty=countPatch(p,w,box);
@@ -277,8 +733,27 @@ async function readGrid(p,w,h,boxes,ids,records,progress){
     if(num&&value.confidence>=.83)item.amount=num[1]
    }
   }
+  if(!item.auto&&(panels.length||box[2]<80||!patch)){
+   const best=item.options[0],visual=(best?.score||0);
+   item.fragment=item.guess?.cat||(visual>=74&&r?r.cat:'装备');
+   item.guess??=visual>=74&&r?{cat:r.cat,sub:r.sub,guess:true}:null;
+   item.auto=false;item.reason='核对原图';item.level='';item.amount='';item.label='';
+   if(box[2]<80)item.extra=Math.floor(box[3]*(box[2]<50?.25:.17))
+  }
+  const same=out.find(t=>t.feature==='武器'&&t.options[0]?.id&&t.options[0].id===item.options[0]?.id);
+  if(same&&same.options[0].score>=55&&item.badge!=='异色'&&item.options[0].score>=86){
+   // Numeric levels can be compared directly. MAX can correspond to different caps.
+   if(same.level&&same.level!=='满级'&&item.badge&&same.level!==item.badge){
+    same.auto=item.auto=false;same.reason=item.reason='等级冲突';
+    same.level=item.level='';out.push(item);continue
+   }
+   if(same.fragment){delete same.fragment;same.auto=true}
+   delete item.fragment;item.auto=true;
+   if(same.level)item.level=same.level;else if(item.level)same.level=item.level
+  }
   out.push(item)
  }
+ if(found.overflow&&out.length)out[0].overflow=true;
  return out
 }
 return readGrid
